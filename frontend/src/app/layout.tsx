@@ -13,9 +13,12 @@ function Shell({ children }: { children: React.ReactNode }) {
       <body>
         <Providers>
           <header className="sticky top-0 z-10 border-b bg-white">
-            <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
-              <span className="font-semibold">Social Studio</span>
-              <Nav />
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+              <span className="whitespace-nowrap font-semibold">Social Studio</span>
+              {/* On phones the nav takes its own full-width row under the brand. */}
+              <div className="order-last w-full sm:order-none sm:w-auto">
+                <Nav />
+              </div>
               <div className="ml-auto">
                 {DEMO ? (
                   <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800">

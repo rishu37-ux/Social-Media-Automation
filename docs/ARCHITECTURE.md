@@ -364,6 +364,7 @@ Social-Media-Automation/
 │               ├── goals.py        # views goals + daily progress
 │               ├── settings.py     # Setup page: keys (encrypted), connection tests, checklist
 │               ├── music.py        # music library: Commons import, uploads
+│               ├── platforms.py    # per-platform funnel + performance
 │               ├── runs.py         # runs + pipeline status, approvals, decisions
 │               └── analytics.py    # Timescale daily views
 ├── frontend/
@@ -383,6 +384,7 @@ Social-Media-Automation/
 │               ├── setup/page.tsx      # checklist + service keys + connection tests
 │               ├── music/page.tsx      # background music library
 │               ├── runs/page.tsx       # agent pipeline per video, start a run
+│               ├── funnels/page.tsx    # Facebook / Instagram / YouTube funnels
 │               ├── briefs/page.tsx     # channel briefs: list, create, edit, delete
 │               ├── accounts/page.tsx   # connected accounts + OAuth connect
 │               ├── approvals/page.tsx  # review queue (9:16 preview, approve/revise/reject)

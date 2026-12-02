@@ -9,6 +9,7 @@ vertical videos to **YouTube Shorts, Instagram Reels and Facebook Reels**.
 * **Media pipeline:** TTS voiceover, stock / text-to-video b-roll, licensed music, burned-in captions, FFmpeg (9:16 reels, 16:9 long videos), photo and story images with Hindi support (`backend/app/pipeline/`)
 * **Platform connectors:** Meta Graph API (Facebook: all formats; Instagram Reels) and YouTube Data API v3 (`backend/app/connectors/`)
 * **Automatic rules check:** engagement bait (English and Hindi), banned topics, copied posts and unlicensed music block a post before it can be published (`backend/app/compliance/`)
+* **Funnels per platform:** Facebook, Instagram and YouTube each show planned → created → approved → scheduled → published, plus views, likes, comments, shares and top posts
 * **Views goal tracker:** e.g. 10,00,000 views in 30 days, with daily progress and the pace still needed (Analytics page)
 * **Dashboard:** Next.js (`frontend/`)
 

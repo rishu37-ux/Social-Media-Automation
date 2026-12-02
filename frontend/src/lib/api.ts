@@ -187,6 +187,35 @@ export interface MusicTrack {
   attribution: string | null;
 }
 
+export type FunnelStage = "planned" | "created" | "approved" | "scheduled" | "published";
+
+export interface PlatformOverview {
+  platform: Platform;
+  days: number;
+  accounts: { id: string; display_name: string; status: string }[];
+  funnel: { stage: FunnelStage; label: string; count: number; rate_from_previous: number | null }[];
+  now: { creating: number; review: number; waiting_to_publish: number; rejected: number; failed: number };
+  totals: { views: number; likes: number; comments: number; shares: number; published_posts: number };
+  formats: Partial<Record<PostFormat, number>>;
+  daily: { day: string; views: number }[];
+  top_posts: PlatformPost[];
+  posts: PlatformPost[];
+}
+
+export interface PlatformPost {
+  id: string;
+  title: string;
+  format: PostFormat;
+  stage: FunnelStage;
+  state: "creating" | "review" | "rejected" | "publishing" | "not_sent" | "failed" | "scheduled" | "published";
+  planned_at: string;
+  scheduled_for: string | null;
+  permalink: string | null;
+  error: string | null;
+  views: number;
+  likes: number;
+}
+
 export interface ApiAuth {
   getToken: GetToken;
   /** Omit only for user-level endpoints (/api/me/*). */
@@ -258,6 +287,8 @@ const httpApi = (auth: ApiAuth) => ({
     request<MusicTrack>("/api/music/commons", auth, { method: "POST", body: JSON.stringify({ title, mood }) }),
   uploadMusic: (form: FormData) => request<MusicTrack>("/api/music/upload", auth, { method: "POST", body: form }),
   deleteMusic: (id: string) => request<void>(`/api/music/${id}`, auth, { method: "DELETE" }),
+  platform: (platform: Platform, days = 30) =>
+    request<PlatformOverview>(`/api/platforms/${platform}?days=${days}`, auth),
   goals: () => request<Goal[]>("/api/goals", auth),
   createGoal: (goal: GoalInput) => request<Goal>("/api/goals", auth, { method: "POST", body: JSON.stringify(goal) }),
   deleteGoal: (id: string) => request<void>(`/api/goals/${id}`, auth, { method: "DELETE" }),

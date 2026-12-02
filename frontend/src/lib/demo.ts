@@ -14,6 +14,8 @@ import type {
   Mood,
   MusicTrack,
   Platform,
+  PlatformOverview,
+  PlatformPost,
   PostFormat,
   PublishStatus,
   RulesReport,
@@ -280,6 +282,99 @@ const getTracks = (): MusicTrack[] =>
       license: "Public domain", attribution: null },
   ]);
 
+// ---- Per-platform funnels: live demo posts plus a deterministic history of older posts ----
+
+const STAGE_ORDER = ["planned", "created", "approved", "scheduled", "published"] as const;
+const HISTORY: Record<Platform, { n: number; formats: PostFormat[]; viewsBase: number }> = {
+  facebook: { n: 40, formats: ["reel", "reel", "photo", "text", "story", "video", "photo"], viewsBase: 9_000 },
+  instagram: { n: 28, formats: ["reel"], viewsBase: 6_500 },
+  youtube: { n: 22, formats: ["reel"], viewsBase: 11_000 },
+};
+const HISTORY_TITLES = [
+  "How big is the Sun, really?", "The coldest place in the universe", "Why Mars is red", "A year on Mercury",
+  "The Moon is drifting away", "Neutron stars in 30 seconds", "Jupiter's Great Red Spot is shrinking",
+  "What is a light-year?", "Saturn's rings are disappearing", "The loudest sound in space",
+];
+
+/** Same stage rules as item_stage() in backend/app/api/routes/platforms.py. */
+function demoStage(status: ItemStatus, pub: PublishStatus | undefined, now: number): [number, PlatformPost["state"]] {
+  if (pub) {
+    if (pub.status === "published" || (pub.status === "scheduled" && pub.scheduled_for && Date.parse(pub.scheduled_for) <= now))
+      return [4, "published"];
+    if (pub.status === "scheduled" || pub.status === "queued") return [3, "scheduled"];
+    if (pub.status === "error") return [2, "failed"];
+    return [2, "publishing"];
+  }
+  if (status === "publishing") return [2, "publishing"];
+  if (status === "done") return [2, "not_sent"];
+  if (status === "rejected") return [1, "rejected"];
+  if (status === "awaiting_approval" || status === "deciding") return [1, "review"];
+  if (status === "failed") return [0, "failed"];
+  return [0, "creating"];
+}
+
+function platformOverview(platform: Platform): PlatformOverview {
+  const now = Date.now();
+  getRuns();
+  const posts: PlatformPost[] = [];
+  for (const r of getRuns())
+    for (const i of r.items) {
+      if (!i.platforms.includes(platform) || r.plannedAt > now) continue;
+      const visible = i.publishFrom === undefined || i.publishFrom <= now ? i.publish : [];
+      const pub = visible.find((x) => x.platform === platform);
+      const [stage, state] = demoStage(statusOf(i, now), pub, now);
+      const views = state === "published" ? Math.round(HISTORY[platform].viewsBase * (0.6 + (i.title.length % 7) / 7)) : 0;
+      posts.push({ id: i.id, title: i.title, format: i.format, stage: STAGE_ORDER[stage], state,
+        planned_at: new Date(r.createdAt).toISOString(), scheduled_for: pub?.scheduled_for ?? null,
+        permalink: pub?.permalink ?? null, error: pub?.error ?? null, views, likes: Math.round(views * 0.04) });
+    }
+  const h = HISTORY[platform];
+  for (let k = 0; k < h.n; k++) {
+    // deterministic mix: mostly published, a few rejected / failed / scheduled
+    const roll = (k * 37 + platform.length * 11) % 20;
+    const [stage, state]: [number, PlatformPost["state"]] =
+      roll === 0 ? [1, "rejected"] : roll === 1 ? [2, "failed"] : roll === 2 ? [3, "scheduled"] : roll === 3 ? [1, "rejected"] : [4, "published"];
+    const views = state === "published" ? Math.round(h.viewsBase * (0.3 + ((k * 53) % 17) / 8)) : 0;
+    posts.push({ id: `${platform}-h${k}`, title: HISTORY_TITLES[k % HISTORY_TITLES.length], format: h.formats[k % h.formats.length],
+      stage: STAGE_ORDER[stage], state, planned_at: new Date(t0 - (2 + k * 0.6) * DAY).toISOString(),
+      scheduled_for: new Date(t0 - (1 + k * 0.6) * DAY).toISOString(),
+      permalink: state === "published" ? `https://${platform}.com/demo` : null,
+      error: state === "failed" ? (platform === "instagram" ? "Instagram API error 429: content_publishing_limit reached"
+        : "Video processing failed on the platform; retried 3 times") : null,
+      views, likes: Math.round(views * 0.045) });
+  }
+  const reached = [0, 0, 0, 0, 0];
+  const nowCounts: Record<string, number> = {};
+  const formats: Partial<Record<PostFormat, number>> = {};
+  for (const x of posts) {
+    for (let st = 0; st <= STAGE_ORDER.indexOf(x.stage); st++) reached[st]++;
+    nowCounts[x.state] = (nowCounts[x.state] ?? 0) + 1;
+    formats[x.format] = (formats[x.format] ?? 0) + 1;
+  }
+  const views = posts.reduce((n, x) => n + x.views, 0);
+  const labels = ["Planned", "Created", "Approved", "Scheduled", "Published"];
+  return {
+    platform, days: 30,
+    accounts: DEMO_ACCOUNTS.filter((a) => a.platform === platform).map((a) => ({ id: a.id, display_name: a.display_name, status: a.status })),
+    funnel: STAGE_ORDER.map((stage, i) => ({ stage, label: labels[i], count: reached[i],
+      rate_from_previous: i && reached[i - 1] ? Math.round((reached[i] / reached[i - 1]) * 1000) / 1000 : null })),
+    now: { creating: nowCounts.creating ?? 0, review: nowCounts.review ?? 0,
+      waiting_to_publish: (nowCounts.publishing ?? 0) + (nowCounts.scheduled ?? 0), rejected: nowCounts.rejected ?? 0,
+      failed: (nowCounts.failed ?? 0) + (nowCounts.not_sent ?? 0) },
+    totals: { views, likes: Math.round(views * 0.045), comments: Math.round(views * 0.006),
+      shares: Math.round(views * (platform === "facebook" ? 0.012 : 0.004)), published_posts: reached[4] },
+    formats,
+    daily: (() => {
+      // shape from the sample analytics series, scaled so the days add up to the total views
+      const series = dailyViews().filter((d) => d.platform === platform);
+      const sum = series.reduce((t, d) => t + d.views, 0) || 1;
+      return series.map((d) => ({ day: d.day, views: Math.round((d.views * views) / sum) }));
+    })(),
+    top_posts: [...posts].filter((x) => x.views > 0).sort((a, b) => b.views - a.views).slice(0, 5),
+    posts: [...posts].sort((a, b) => b.planned_at.localeCompare(a.planned_at)).slice(0, 100),
+  };
+}
+
 let seeded: DemoRun[] | null = null;
 const getRuns = (): DemoRun[] => (seeded ??= seedRuns());
 
@@ -457,6 +552,7 @@ export const demoApi: StudioApi = {
 
   accounts: () => wait([...DEMO_ACCOUNTS]),
 
+  platform: (platform: Platform) => wait(platformOverview(platform)),
   me: () => wait({ user_id: "demo-user", is_admin: true }),
   setup: () => {
     const has = (k: string) => demoSettings.has(k);

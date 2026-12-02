@@ -1,0 +1,112 @@
+"""Data-access helpers used by agents and workers."""
+import uuid
+from datetime import datetime
+
+from sqlalchemy import select, text
+
+from app.agents.schemas import RenderedAsset
+from app.connectors.base import PublishResult
+from app.db.models import AgentRun, ChannelBriefRow, ContentItem, MediaAsset, PublishJob, SocialAccount
+from app.db.session import SessionLocal
+
+
+async def set_item_status(item_id: str, status: str) -> None:
+    async with SessionLocal() as db:
+        item = await db.get(ContentItem, uuid.UUID(item_id))
+        item.status = status
+        await db.commit()
+
+
+async def save_script(item_id: str, script: dict) -> None:
+    async with SessionLocal() as db:
+        item = await db.get(ContentItem, uuid.UUID(item_id))
+        item.script = script
+        await db.commit()
+
+
+async def channel_auto_publish(item_id: str) -> bool:
+    async with SessionLocal() as db:
+        q = (select(ChannelBriefRow.auto_publish)
+             .join(AgentRun, AgentRun.brief_id == ChannelBriefRow.id)
+             .join(ContentItem, ContentItem.run_id == AgentRun.id)
+             .where(ContentItem.id == uuid.UUID(item_id)))
+        return bool((await db.execute(q)).scalar())
+
+
+async def save_asset(item_id: str, asset: RenderedAsset) -> None:
+    async with SessionLocal() as db:
+        cid = uuid.UUID(item_id)
+        db.add(MediaAsset(content_item_id=cid, kind="video", s3_key=asset.video_s3_key,
+                          duration_s=asset.duration_s, attribution="; ".join(asset.attributions) or None))
+        db.add(MediaAsset(content_item_id=cid, kind="thumbnail", s3_key=asset.thumbnail_s3_key))
+        await db.commit()
+
+
+async def get_account_for_item(item_id: str, platform) -> SocialAccount:
+    async with SessionLocal() as db:
+        q = (select(SocialAccount)
+             .join(ChannelBriefRow, SocialAccount.id == ChannelBriefRow.account_ids.any_())
+             .join(AgentRun, AgentRun.brief_id == ChannelBriefRow.id)
+             .join(ContentItem, ContentItem.run_id == AgentRun.id)
+             .where(ContentItem.id == uuid.UUID(item_id), SocialAccount.platform == str(platform),
+                    SocialAccount.status == "active"))
+        account = (await db.execute(q)).scalars().first()
+        if account is None:
+            raise LookupError(f"No active {platform} account linked to this channel")
+        return account
+
+
+async def get_publish_job(item_id: str, platform) -> PublishJob | None:
+    async with SessionLocal() as db:
+        q = select(PublishJob).where(PublishJob.idempotency_key == f"{item_id}:{platform}")
+        return (await db.execute(q)).scalars().first()
+
+
+async def _upsert_job(item_id: str, platform, **fields) -> None:
+    async with SessionLocal() as db:
+        key = f"{item_id}:{platform}"
+        job = (await db.execute(select(PublishJob).where(PublishJob.idempotency_key == key))).scalars().first()
+        if job is None:
+            account = await get_account_for_item(item_id, platform)
+            job = PublishJob(content_item_id=uuid.UUID(item_id), social_account_id=account.id,
+                             platform=str(platform), idempotency_key=key)
+            db.add(job)
+        for k, v in fields.items():
+            setattr(job, k, v)
+        await db.commit()
+
+
+async def record_publish(item_id: str, platform, result: PublishResult) -> None:
+    await _upsert_job(item_id, platform, remote_post_id=result.remote_id, permalink=result.permalink,
+                      status=result.status, error=None)
+
+
+async def record_publish_queued(item_id: str, platform, eta: datetime) -> None:
+    await _upsert_job(item_id, platform, status="queued", scheduled_for=eta)
+
+
+async def record_publish_error(item_id: str, platform, error: str) -> None:
+    await _upsert_job(item_id, platform, status="error", error=error[:2000])
+
+
+async def recent_performance_summary(brief_id: str, days: int = 30) -> str:
+    """Compact table of latest metrics per post, fed to the Strategist."""
+    sql = text("""
+        SELECT DISTINCT ON (pj.id)
+               ci.script->>'title' AS title, pj.platform, pm.metrics
+        FROM publish_jobs pj
+        JOIN content_items ci ON ci.id = pj.content_item_id
+        JOIN agent_runs ar ON ar.id = ci.run_id
+        JOIN post_metrics pm ON pm.publish_job_id = pj.id
+        WHERE ar.brief_id = :brief_id AND pm.time > now() - make_interval(days => :days)
+        ORDER BY pj.id, pm.time DESC
+    """)
+    async with SessionLocal() as db:
+        rows = (await db.execute(sql, {"brief_id": uuid.UUID(brief_id), "days": days})).all()
+    if not rows:
+        return ""
+    lines = ["title | platform | views | likes | comments | shares | avg_view_pct"]
+    for title, platform, m in rows:
+        lines.append(f"{title} | {platform} | {m.get('views', 0):.0f} | {m.get('likes', 0):.0f} | "
+                     f"{m.get('comments', 0):.0f} | {m.get('shares', 0):.0f} | {m.get('averageViewPercentage', '-')}")
+    return "\n".join(lines)

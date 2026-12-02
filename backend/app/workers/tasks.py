@@ -1,0 +1,165 @@
+"""Celery tasks that drive the LangGraph runs.
+
+Each item graph's thread_id is the ContentItem id, so a run can be resumed
+from any worker after an approval or a crash.
+"""
+import asyncio
+import uuid
+from datetime import UTC, datetime
+
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.types import Command
+from sqlalchemy import select
+
+from app.agents.graph import CHECKPOINT_SERDE, build_item_graph, build_strategy_graph
+from app.agents.schemas import ChannelBrief, Platform
+from app.connectors.base import PublishRequest, get_connector
+from app.core.config import get_settings
+from app.db import repo
+from app.db.models import AgentRun, ChannelBriefRow, ContentItem, PostMetric, PublishJob, SocialAccount
+from app.db.session import SessionLocal
+from app.workers.celery_app import celery
+
+
+async def _with_graph(builder, fn):
+    async with AsyncPostgresSaver.from_conn_string(get_settings().checkpoint_db_url, serde=CHECKPOINT_SERDE) as saver:
+        graph = builder().compile(checkpointer=saver)
+        return await fn(graph)
+
+
+# ---------- Strategy ----------
+
+@celery.task(bind=True, max_retries=3, default_retry_delay=60)
+def start_run(self, run_id: str):
+    asyncio.run(_start_run(run_id))
+
+
+async def _start_run(run_id: str):
+    async with SessionLocal() as db:
+        run = await db.get(AgentRun, uuid.UUID(run_id))
+        brief_row = await db.get(ChannelBriefRow, run.brief_id)
+        recent = (await db.execute(
+            select(ContentItem.idea["working_title"].astext)
+            .join(AgentRun).where(AgentRun.brief_id == run.brief_id).limit(50)
+        )).scalars().all()
+
+    brief = ChannelBrief.model_validate(brief_row.brief)
+    state = {
+        "run_id": run_id,
+        "brief": brief,
+        "analytics_summary": await repo.recent_performance_summary(str(run.brief_id)),
+        "recent_titles": list(recent),
+    }
+    result = await _with_graph(build_strategy_graph, lambda g: g.ainvoke(
+        state, {"configurable": {"thread_id": f"strategy-{run_id}"}}))
+
+    plan = result["plan"]
+    async with SessionLocal() as db:
+        run = await db.get(AgentRun, uuid.UUID(run_id))
+        run.plan, run.status = plan.model_dump(mode="json"), "producing"
+        items = [ContentItem(run_id=run.id, idea=idea.model_dump(mode="json")) for idea in plan.ideas]
+        db.add_all(items)
+        await db.commit()
+    for item in items:
+        run_item.delay(str(item.id))
+
+
+# ---------- Per-video item graph ----------
+
+@celery.task(bind=True, max_retries=2, default_retry_delay=120)
+def run_item(self, item_id: str):
+    try:
+        asyncio.run(_run_item(item_id))
+    except Exception as exc:
+        asyncio.run(repo.set_item_status(item_id, "failed"))
+        raise self.retry(exc=exc)
+
+
+async def _run_item(item_id: str):
+    async with SessionLocal() as db:
+        item = await db.get(ContentItem, uuid.UUID(item_id))
+        run = await db.get(AgentRun, item.run_id)
+        brief_row = await db.get(ChannelBriefRow, run.brief_id)
+    from app.agents.schemas import ContentIdea
+
+    config = {"configurable": {"thread_id": item_id}}
+
+    async def go(graph):
+        snapshot = await graph.aget_state(config)
+        if snapshot.next:  # resuming after a crash: continue from last checkpoint
+            return await graph.ainvoke(None, config)
+        return await graph.ainvoke({
+            "run_id": str(run.id),
+            "content_item_id": item_id,
+            "brief": ChannelBrief.model_validate(brief_row.brief),
+            "idea": ContentIdea.model_validate(item.idea),
+            "revisions": 0,
+            "results": [],
+        }, config)
+
+    await repo.set_item_status(item_id, "drafting")
+    await _finish(item_id, await _with_graph(build_item_graph, go))
+
+
+@celery.task
+def resume_item(item_id: str, decision: str, notes: str = "", user_id: str | None = None):
+    """Called by the API when the operator approves / rejects / requests a revision."""
+    async def _go():
+        config = {"configurable": {"thread_id": item_id}}
+        await repo.set_item_status(item_id, {"approved": "publishing", "revise": "drafting"}.get(decision, "rejected"))
+        result = await _with_graph(build_item_graph, lambda g: g.ainvoke(
+            Command(resume={"decision": decision, "notes": notes}), config))
+        await _finish(item_id, result)
+    asyncio.run(_go())
+
+
+async def _finish(item_id: str, result: dict):
+    if "__interrupt__" in result:
+        return  # waiting for human approval; status already set by the node
+    if result.get("review") == "rejected" or (result.get("review") == "revise" and not result.get("results")):
+        await repo.set_item_status(item_id, "rejected")
+        return
+    errors = [r for r in result.get("results", []) if r["status"] == "error"]
+    await repo.set_item_status(item_id, "failed" if errors else "done")
+
+
+# ---------- Deferred publish (platforms without native scheduling) ----------
+
+@celery.task(bind=True, max_retries=5, default_retry_delay=300)
+def publish_at_slot(self, item_id: str, platform: str, req: dict):
+    async def _go():
+        existing = await repo.get_publish_job(item_id, platform)
+        if existing and existing.remote_post_id:
+            return
+        account = await repo.get_account_for_item(item_id, Platform(platform))
+        result = await get_connector(platform, account).publish(PublishRequest.model_validate(req))
+        await repo.record_publish(item_id, platform, result)
+    try:
+        asyncio.run(_go())
+    except Exception as exc:
+        asyncio.run(repo.record_publish_error(item_id, platform, str(exc)))
+        raise self.retry(exc=exc)
+
+
+# ---------- Analytics sync ----------
+
+@celery.task
+def sync_metrics():
+    async def _go():
+        async with SessionLocal() as db:
+            rows = (await db.execute(
+                select(PublishJob, SocialAccount)
+                .join(SocialAccount, SocialAccount.id == PublishJob.social_account_id)
+                .where(PublishJob.remote_post_id.is_not(None), PublishJob.status.in_(["published", "scheduled"]))
+            )).all()
+        now = datetime.now(UTC)
+        for job, account in rows:
+            try:
+                metrics = await get_connector(job.platform, account).fetch_metrics(job.remote_post_id)
+            except Exception:
+                continue
+            if metrics:
+                async with SessionLocal() as db:
+                    db.add(PostMetric(time=now, publish_job_id=job.id, metrics=metrics))
+                    await db.commit()
+    asyncio.run(_go())

@@ -196,3 +196,17 @@ def test_delete_clerk_user():
     assert "user_alice" not in users and "user_bob" in users
     assert accts == []                                       # its OAuth tokens are gone too
     assert run(repo.get_role(bob, shared)) == "editor"
+
+
+@pytest.mark.skipif(os.getenv("REQUIRE_TIMESCALE") != "1", reason="TimescaleDB not required in this run")
+def test_post_metrics_is_hypertable():
+    from sqlalchemy import text
+
+    from app.db.session import SessionLocal
+
+    async def check():
+        async with SessionLocal() as db:
+            return (await db.execute(text(
+                "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name = 'post_metrics'"
+            ))).scalar()
+    assert run(check()) == 1

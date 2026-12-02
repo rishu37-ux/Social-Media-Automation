@@ -40,9 +40,13 @@ def upgrade() -> None:
         return
 
     op.execute("CREATE EXTENSION IF NOT EXISTS timescaledb")
+    # create_default_indexes => FALSE: the primary key (time, publish_job_id)
+    # already indexes time, and an extra index would show up as drift in
+    # `alembic check` because the models don't declare it.
     op.execute(
         "SELECT create_hypertable('post_metrics', 'time', "
-        "chunk_time_interval => INTERVAL '7 days', if_not_exists => TRUE, migrate_data => TRUE)"
+        "chunk_time_interval => INTERVAL '7 days', create_default_indexes => FALSE, "
+        "if_not_exists => TRUE, migrate_data => TRUE)"
     )
 
 

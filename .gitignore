@@ -7,3 +7,4 @@ node_modules/
 renders/
 *.tsbuildinfo
 .env.local
+assets/music/tracks/

@@ -92,6 +92,8 @@ New users are prompted to create a workspace and become its owner.
 
 ## What still needs wiring before production
 
-* Fill `assets/music/catalog.json` with tracks you actually hold licences for, and upload them to S3.
+* Fill `assets/music/catalog.json` with licensed tracks. From `backend/`, add Wikimedia Commons tracks
+  (only public domain, CC0 and CC BY are accepted; the credit goes into captions automatically), then upload:
+  `python -m app.pipeline.music_sync add "File:<name>.ogg" --mood calm` and `python -m app.pipeline.music_sync upload`.
 * A generative text-to-video adapter (subclass `AsyncTextToVideo` in `pipeline/visuals.py`); Pexels stock footage works out of the box.
 * Meta App Review + Business Verification; Google OAuth verification + YouTube API audit (uploads stay private until approved).

@@ -617,3 +617,84 @@ def test_music_library(monkeypatch, tmp_path):
     run(music_api.delete_track(__import__("uuid").UUID(track["id"]), admin))
     assert deleted == uploaded and run(music_api.list_tracks(admin)) == []
     assert music.pick_track("calm", 2) is None  # empty library: voice-only videos
+
+
+def test_platform_funnel_and_scheduled_posts_go_live():
+    from app.api.deps import Principal
+    from app.api.routes import platforms
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    uid = run(repo.get_or_create_user("user_funnel"))
+    ws = uuid.UUID(run(repo.create_workspace(uid, "Funnel ws"))["id"])
+    now = datetime.now(UTC)
+
+    async def seed():
+        async with SessionLocal() as db:
+            fb = m.SocialAccount(workspace_id=ws, platform="facebook", external_id="pg", display_name="Page",
+                                 encrypted_token="x")
+            ig = m.SocialAccount(workspace_id=ws, platform="instagram", external_id="ig", display_name="@ig",
+                                 encrypted_token="x")
+            db.add_all([fb, ig])
+            await db.flush()
+            brief = m.ChannelBriefRow(workspace_id=ws, brief={"niche": "n"}, account_ids=[fb.id, ig.id])
+            db.add(brief)
+            await db.flush()
+            ar = m.AgentRun(brief_id=brief.id)
+            db.add(ar)
+            await db.flush()
+
+            def item(status, platforms_, fmt="reel"):
+                it = m.ContentItem(run_id=ar.id, idea={"working_title": status, "target_platforms": platforms_},
+                                   format=fmt, status=status, script={"title": f"{status} post"})
+                db.add(it)
+                return it
+            drafting = item("drafting", ["facebook", "instagram"])
+            review = item("awaiting_approval", ["facebook"], "photo")
+            rejected = item("rejected", ["facebook"])
+            live = item("done", ["facebook", "instagram"])
+            due = item("done", ["facebook"], "text")
+            later = item("done", ["facebook"])
+            await db.flush()
+
+            def job(it, acct, platform, status, when=None, remote=None):
+                j = m.PublishJob(content_item_id=it.id, social_account_id=acct.id, platform=platform,
+                                 idempotency_key=f"{it.id}:{platform}", status=status, scheduled_for=when,
+                                 remote_post_id=remote, permalink=f"https://facebook.com/{remote}" if remote else None)
+                db.add(j)
+                return j
+            j_live = job(live, fb, "facebook", "published", now - timedelta(days=1), "p1")
+            job(live, ig, "instagram", "error")
+            job(due, fb, "facebook", "scheduled", now - timedelta(minutes=5), "p2")    # went live already
+            job(later, fb, "facebook", "scheduled", now + timedelta(days=1), "p3")
+            await db.flush()
+            db.add(m.PostMetric(time=now - timedelta(days=1), publish_job_id=j_live.id, metrics={"views": 100}))
+            db.add(m.PostMetric(time=now, publish_job_id=j_live.id,
+                                metrics={"views": 350, "likes": 12, "comments": 3, "shares": 2}))
+            await db.commit()
+            del drafting, review, rejected
+    run(seed())
+    p = Principal(user_id=uid, clerk_user_id="u", session_id=None, workspace_id=ws, role="viewer")
+
+    fb = run(platforms.platform_overview("facebook", 30, p))
+    assert [s["count"] for s in fb["funnel"]] == [6, 5, 3, 3, 2]      # planned, created, approved, scheduled, published
+    assert fb["funnel"][1]["rate_from_previous"] == round(5 / 6, 3)
+    assert fb["now"] == {"creating": 1, "review": 1, "waiting_to_publish": 1, "rejected": 1, "failed": 0}
+    assert fb["totals"] == {"views": 350, "likes": 12, "comments": 3, "shares": 2, "published_posts": 2}
+    assert [d["views"] for d in fb["daily"]][-2:] == [100, 250]        # views gained per day
+    assert fb["top_posts"][0]["title"] == "done post" and fb["top_posts"][0]["permalink"].endswith("/p1")
+    assert fb["formats"] == {"reel": 4, "photo": 1, "text": 1} and fb["accounts"][0]["display_name"] == "Page"
+
+    ig = run(platforms.platform_overview("instagram", 30, p))
+    assert [s["count"] for s in ig["funnel"]] == [2, 1, 1, 0, 0] and ig["now"]["failed"] == 1
+    assert ig["totals"]["views"] == 0
+
+    assert run(repo.mark_due_scheduled_published()) == 1             # only the one whose time passed
+
+    async def statuses():
+        async with SessionLocal() as db:
+            rows = (await db.execute(m.PublishJob.__table__.select()
+                                     .where(m.PublishJob.remote_post_id.in_(["p2", "p3"])))).all()
+            return {r.remote_post_id: r.status for r in rows}
+    assert run(statuses()) == {"p2": "published", "p3": "scheduled"}

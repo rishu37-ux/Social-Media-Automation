@@ -85,7 +85,7 @@ async def publish_node(state: ItemState) -> dict:
             return {"platform": post.platform, "status": "queued", "eta": req.publish_at.isoformat()}
         try:
             result = await connector.publish(req)
-            await repo.record_publish(item_id, post.platform, result)
+            await repo.record_publish(item_id, post.platform, result, scheduled_for=req.publish_at)
             return {"platform": post.platform, "status": result.status, "id": result.remote_id}
         except Exception as exc:  # surface per-platform failure, don't fail siblings
             await repo.record_publish_error(item_id, post.platform, str(exc))

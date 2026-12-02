@@ -143,8 +143,9 @@ def publish_queued_job(self, job_id: str):
             account = await db.get(SocialAccount, job.social_account_id)
         if job.remote_post_id:  # already published (e.g. a retry after a lost ack)
             return
-        result = await get_connector(job.platform, account).publish(PublishRequest.model_validate(job.request))
-        await repo.record_publish(str(job.content_item_id), job.platform, result)
+        req = PublishRequest.model_validate(job.request)
+        result = await get_connector(job.platform, account).publish(req)
+        await repo.record_publish(str(job.content_item_id), job.platform, result, scheduled_for=req.publish_at)
 
     try:
         asyncio.run(_go())
@@ -164,6 +165,7 @@ def publish_queued_job(self, job_id: str):
 @celery.task
 def sync_metrics():
     async def _go():
+        await repo.mark_due_scheduled_published()
         async with SessionLocal() as db:
             rows = (await db.execute(
                 select(PublishJob, SocialAccount, ContentItem.format)

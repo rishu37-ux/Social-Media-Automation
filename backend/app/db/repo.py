@@ -190,9 +190,22 @@ async def _upsert_job(item_id: str, platform, **fields) -> None:
         await db.commit()
 
 
-async def record_publish(item_id: str, platform, result: PublishResult) -> None:
-    await _upsert_job(item_id, platform, remote_post_id=result.remote_id, permalink=result.permalink,
-                      status=result.status, error=None)
+async def record_publish(item_id: str, platform, result: PublishResult, scheduled_for: datetime | None = None) -> None:
+    """scheduled_for: when a natively scheduled post goes live, so it can be counted as published then."""
+    fields = dict(remote_post_id=result.remote_id, permalink=result.permalink, status=result.status, error=None)
+    if scheduled_for is not None:
+        fields["scheduled_for"] = scheduled_for
+    await _upsert_job(item_id, platform, **fields)
+
+
+async def mark_due_scheduled_published() -> int:
+    """Posts the platform held for later (Facebook/YouTube native scheduling) are live once their time passes."""
+    async with SessionLocal() as db:
+        result = await db.execute(update(PublishJob)
+                                  .where(PublishJob.status == "scheduled", PublishJob.scheduled_for <= func.now())
+                                  .values(status="published"))
+        await db.commit()
+        return result.rowcount
 
 
 async def record_publish_queued(item_id: str, platform, eta: datetime, request: dict) -> None:

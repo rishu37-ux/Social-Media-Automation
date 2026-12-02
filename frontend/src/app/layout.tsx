@@ -1,23 +1,44 @@
 import { ClerkProvider, UserButton } from "@clerk/nextjs";
 import type { Metadata } from "next";
+import { Nav } from "@/components/nav";
+import { DEMO } from "@/lib/demo-flag";
+import "./globals.css";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = { title: "Social Studio" };
 
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        <Providers>
+          <header className="sticky top-0 z-10 border-b bg-white">
+            <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
+              <span className="font-semibold">Social Studio</span>
+              <Nav />
+              <div className="ml-auto">
+                {DEMO ? (
+                  <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800">
+                    Demo data
+                  </span>
+                ) : (
+                  <UserButton />
+                )}
+              </div>
+            </div>
+          </header>
+          <div className="mx-auto max-w-6xl">{children}</div>
+        </Providers>
+      </body>
+    </html>
+  );
+}
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  if (DEMO) return <Shell>{children}</Shell>;
   return (
     <ClerkProvider>
-      <html lang="en">
-        <body>
-          <Providers>
-            <header className="flex items-center justify-between border-b px-6 py-3">
-              <span className="font-semibold">Social Studio</span>
-              <UserButton />
-            </header>
-            {children}
-          </Providers>
-        </body>
-      </html>
+      <Shell>{children}</Shell>
     </ClerkProvider>
   );
 }

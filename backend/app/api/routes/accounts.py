@@ -4,6 +4,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import RedirectResponse
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.api.deps import Principal, current_principal, redis, require_editor
@@ -44,6 +45,15 @@ async def _save_accounts(workspace_id: str, accounts: list[dict]) -> None:
             )
             await db.execute(stmt)
         await db.commit()
+
+
+@router.get("")
+async def list_accounts(p: Principal = Depends(current_principal)):
+    async with SessionLocal() as db:
+        rows = (await db.execute(select(SocialAccount).where(SocialAccount.workspace_id == p.workspace_id)
+                                 .order_by(SocialAccount.platform, SocialAccount.display_name))).scalars().all()
+    return [{"id": str(a.id), "platform": a.platform, "display_name": a.display_name, "status": a.status}
+            for a in rows]
 
 
 @router.get("/meta/connect")

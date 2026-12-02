@@ -9,6 +9,18 @@ vertical videos to **YouTube Shorts, Instagram Reels and Facebook Reels**.
 * **Platform connectors:** Meta Graph API (FB Page Reels, IG Reels) and YouTube Data API v3 (`backend/app/connectors/`)
 * **Dashboard:** Next.js (`frontend/`)
 
+## Try the dashboard (demo mode)
+
+No keys, database or backend needed. Sample data, with simulated agents:
+
+```bash
+cd frontend && npm install && npm run demo
+```
+
+Open http://localhost:3000. On **Agent runs**, click **Start run** to watch the Strategist plan
+and each video move through Creator → Render → Review. Approve or send videos back on
+**Approvals**. Demo mode is compiled out of production builds.
+
 ## Quick start (local)
 
 ```bash

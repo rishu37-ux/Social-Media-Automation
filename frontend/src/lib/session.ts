@@ -2,6 +2,7 @@
 
 import { useAuth } from "@clerk/nextjs";
 import { createContext, useCallback, useContext } from "react";
+import { DEMO } from "./demo-flag";
 
 export type GetToken = () => Promise<string>;
 
@@ -24,7 +25,15 @@ export const WorkspaceContext = createContext<{ workspace: Workspace } | null>(n
  * Clerk session tokens live ~60 s. `getToken()` returns a cached token and
  * refreshes it when needed, so call it per request rather than storing it.
  */
+const demoToken: GetToken = async () => "demo";
+
 export function useClerkToken(): GetToken {
+  // DEMO is a build-time constant, so the hook order is the same on every render.
+  if (DEMO) return demoToken;
+  return useClerkTokenFromClerk();
+}
+
+function useClerkTokenFromClerk(): GetToken {
   const { getToken } = useAuth();
   return useCallback(async () => {
     const token = await getToken();

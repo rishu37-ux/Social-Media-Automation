@@ -4,10 +4,18 @@ import { useAuth } from "@clerk/nextjs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
+import { DEMO_WORKSPACE } from "@/lib/demo";
 import { WorkspaceContext, readStoredWorkspace, storeWorkspace, useClerkToken } from "@/lib/session";
 
 /** Resolves which workspace the dashboard acts in, then renders children inside it. */
 export function WorkspaceGate({ children }: { children: React.ReactNode }) {
+  // Same expression as lib/demo-flag.ts, inlined so production builds drop @/lib/demo.
+  if (process.env.NEXT_PUBLIC_DEMO_MODE === "1" && process.env.NODE_ENV !== "production")
+    return <WorkspaceContext.Provider value={{ workspace: DEMO_WORKSPACE }}>{children}</WorkspaceContext.Provider>;
+  return <ClerkWorkspaceGate>{children}</ClerkWorkspaceGate>;
+}
+
+function ClerkWorkspaceGate({ children }: { children: React.ReactNode }) {
   const { isLoaded, userId } = useAuth();
   const getToken = useClerkToken();
   const client = useMemo(() => api({ getToken }), [getToken]);

@@ -82,7 +82,7 @@ async def _seed():
         return ws.id, acct.id, brief.id, item.id
 
 
-def test_publish_flow_metrics_and_cascade():
+def test_publish_flow_metrics_and_cascade(monkeypatch):
     from sqlalchemy import func, select, text
 
     from app.agents.schemas import Platform
@@ -125,8 +125,11 @@ def test_publish_flow_metrics_and_cascade():
 
     # approvals route query
     from app.api.routes import runs
+    # presigning needs AWS credentials, which CI doesn't have; the URL itself isn't under test
+    monkeypatch.setattr(runs, "presigned_get_url", lambda key, expires_s: f"https://s3.test/{key}")
     pending = run(runs.pending_approvals(p))
     assert [x["id"] for x in pending] == [iid]
+    assert pending[0]["preview_url"] == "https://s3.test/renders/x/final.mp4"
 
     # deleting the workspace removes everything under it
     async def delete_ws():
@@ -159,6 +162,13 @@ def test_oauth_account_upsert_reconnects():
     rows = run(load())
     assert len(rows) == 1 and rows[0].display_name == "New"
     assert decrypt_secret(rows[0].encrypted_token) == {"access_token": "b"}
+
+    from app.api.deps import Principal
+    from app.api.routes.accounts import list_accounts
+    p = Principal(user_id=uid, clerk_user_id="u", session_id=None, workspace_id=uuid.UUID(ws), role="viewer")
+    listed = run(list_accounts(p))
+    assert listed == [{"id": str(rows[0].id), "platform": "facebook", "display_name": "New", "status": "active"}]
+    assert "encrypted_token" not in listed[0]
 
 
 def test_delete_clerk_user():
@@ -210,3 +220,25 @@ def test_post_metrics_is_hypertable():
                 "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name = 'post_metrics'"
             ))).scalar()
     assert run(check()) == 1
+
+
+def test_list_runs_and_briefs():
+    from app.agents.schemas import Platform
+    from app.api.deps import Principal
+    from app.api.routes import runs
+    from app.connectors.base import PublishResult
+    from app.db import repo
+
+    ws_id, _, brief_id, item_id = run(_seed())
+    run(repo.record_publish(str(item_id), Platform.YOUTUBE, PublishResult(remote_id="v9", status="scheduled")))
+    p = Principal(user_id=uuid.uuid4(), clerk_user_id="u", session_id=None, workspace_id=ws_id, role="viewer")
+
+    listed = run(runs.list_runs(limit=20, p=p))
+    assert len(listed) == 1 and listed[0]["niche"] == "space"
+    item = listed[0]["items"][0]
+    assert (item["id"], item["title"], item["status"]) == (str(item_id), "Black holes in 30s", "awaiting_approval")
+    assert item["publish"][0]["platform"] == "youtube" and item["publish"][0]["status"] == "scheduled"
+    assert [b["id"] for b in run(runs.list_briefs(p))] == [str(brief_id)]
+
+    other = Principal(user_id=uuid.uuid4(), clerk_user_id="u", session_id=None, workspace_id=uuid.uuid4(), role="viewer")
+    assert run(runs.list_runs(limit=20, p=other)) == []  # scoped to the workspace

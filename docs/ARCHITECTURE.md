@@ -318,7 +318,7 @@ Social-Media-Automation/
 │               ├── workspaces.py   # list / create my workspaces
 │               ├── webhooks.py     # Clerk user.deleted (Svix-signed)
 │               ├── accounts.py     # OAuth connect/callback
-│               ├── runs.py         # start run, approvals, decisions
+│               ├── runs.py         # briefs, runs + pipeline status, approvals, decisions
 │               └── analytics.py    # Timescale daily views
 ├── frontend/
 │   ├── package.json
@@ -327,11 +327,14 @@ Social-Media-Automation/
 │       ├── components/workspace-gate.tsx  # pick / create workspace
 │       ├── lib/api.ts              # typed API client (fresh token per request)
 │       ├── lib/session.ts          # Clerk token + workspace context hooks
+│       ├── lib/demo.ts             # sample data + simulated agents (`npm run demo`)
+│       ├── components/nav.tsx
 │       └── app/
 │           ├── layout.tsx          # ClerkProvider + React Query
 │           ├── sign-in/, sign-up/  # Clerk hosted components
 │           └── (dashboard)/        # layout wraps pages in WorkspaceGate
-│               ├── accounts/page.tsx   # OAuth connect buttons
+│               ├── runs/page.tsx       # agent pipeline per video, start a run
+│               ├── accounts/page.tsx   # connected accounts + OAuth connect
 │               ├── approvals/page.tsx  # review queue (9:16 preview, approve/revise/reject)
 │               └── analytics/page.tsx
 └── assets/music/catalog.json       # licensed track metadata

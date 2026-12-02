@@ -2,6 +2,8 @@
 // state resets on page reload. Statuses follow the real item graph:
 // drafting (Creator) -> rendering -> awaiting_approval -> publishing -> done.
 import type {
+  ActivityEvent,
+  Actor,
   AgentRun,
   ApprovalItem,
   Brief,
@@ -44,6 +46,8 @@ interface DemoItem {
   overlay?: string;
   caption?: string;
   compliance?: RulesReport;
+  /** Activity log entries, revealed once their time has passed. */
+  log?: { at: number; actor: Actor; kind: string; data: Record<string, unknown> }[];
   platforms: Platform[];
   publishAt: number;
   /** [time, status] pairs; the current status is the last one whose time has passed. */
@@ -99,6 +103,44 @@ const STRATEGY =
   "Retire list videos (38% AVP). Post at 15:00 and 19:00 UTC, when most of the audience is active.";
 
 const FB: Platform[] = ["facebook"];
+
+function ev(item: DemoItem, at: number, actor: Actor, kind: string, data: Record<string, unknown> = {}) {
+  (item.log ??= []).push({ at, actor, kind, data });
+}
+
+const WHY = "Fact-reveal hooks keep 71% average view percentage on this channel; this topic fits that format.";
+
+/** History for seeded posts, ending in their current state. */
+function seedLog(item: DemoItem, start: number) {
+  const s = (k: number) => start + k * 40 * SEC;
+  ev(item, s(0), "strategist", "planned", { format: item.format, platforms: item.platforms, why_now: WHY });
+  const blocked = item.compliance && !item.compliance.ok;
+  const drafts = blocked ? 3 : 1;
+  let k = 1;
+  for (let n = 1; n <= drafts; n++) {
+    ev(item, s(k++), "creator", "drafted", { draft: n, title: item.title });
+    if (blocked) {
+      ev(item, s(k++), "rules", "rules_blocked", { issues: item.compliance!.issues.map((i) => ({ code: i.code, excerpt: i.excerpt })) });
+      if (n < drafts) ev(item, s(k++), "rules", "sent_back", { attempt: n, max: 2 });
+    } else {
+      ev(item, s(k++), "rules", "rules_passed");
+    }
+  }
+  const media = item.format === "text" ? "none" : item.format === "photo" || item.format === "story" ? "image" : "video";
+  ev(item, s(k++), "renderer", "rendered", { media_type: media, duration_s: 48, music: null });
+  ev(item, s(k++), "system", "review_requested", { blocked: !!blocked });
+  const status = item.timeline[item.timeline.length - 1][1];
+  if (status === "done" || status === "failed") {
+    ev(item, s(k++), "reviewer", "decision", { decision: "approved", notes: "" });
+    ev(item, s(k++), "publisher", "publish_planned", {
+      posts: item.platforms.map((p) => ({ platform: p, publish_at: new Date(item.publishAt).toISOString() })) });
+    for (const pub of item.publish) {
+      const kind = pub.status === "error" ? "publish_failed" : pub.status;
+      ev(item, s(k), "platform", kind, { platform: pub.platform, permalink: pub.permalink, error: pub.error,
+        publish_at: pub.scheduled_for });
+    }
+  }
+}
 const CLEAN: RulesReport = { ok: true, issues: [] };
 const BAIT: RulesReport = {
   ok: false,
@@ -144,6 +186,8 @@ function seedRuns(): DemoRun[] {
     timeline: [[older, "done"]],
     publish: ALL.map((p) => job(p, "published", older + (i + 1) * DAY)),
   }));
+  itemsY.forEach((i) => seedLog(i, yesterday));
+  itemsO.forEach((i) => seedLog(i, older));
   return [
     { id: nextId("run"), createdAt: yesterday, niche: "Space & astronomy facts", strategyNotes: STRATEGY, plannedAt: yesterday, items: itemsY },
     { id: nextId("run"), createdAt: older, niche: "Space & astronomy facts",
@@ -478,6 +522,16 @@ export const demoApi: StudioApi = {
       ["video", ["The 10 biggest things in the universe", "Ranked by size, from a star to a supercluster."], {}],
     ];
     const chosen = picks.filter(([f]) => formats.includes(f));
+    const logSteps = (item: DemoItem) => {
+      const [[draftAt], ...rest] = item.timeline;
+      const reviewAt = rest[rest.length - 1][0];
+      ev(item, planned, "strategist", "planned", { format: item.format, platforms: item.platforms, why_now: WHY });
+      ev(item, draftAt + 2 * SEC, "creator", "drafted", { draft: 1, title: item.title });
+      ev(item, draftAt + 5 * SEC, "rules", "rules_passed");
+      const media = item.format === "text" ? "none" : item.format === "photo" || item.format === "story" ? "image" : "video";
+      ev(item, reviewAt, "renderer", "rendered", { media_type: media, duration_s: item.format === "video" ? 240 : 45, music: null });
+      ev(item, reviewAt, "system", "review_requested", { blocked: false });
+    };
     const items = (chosen.length ? chosen : [picks[0]]).map<DemoItem>(([format, [title, hook], extra], i) => {
       const start = planned + i * 3 * SEC;
       const renders = format !== "text";
@@ -491,6 +545,7 @@ export const demoApi: StudioApi = {
         publish: [],
       };
     });
+    items.forEach(logSteps);
     const run: DemoRun = {
       id: nextId("run"), createdAt: now, niche: brief.niche, plannedAt: planned, items,
       strategyNotes: "Reels and photos drove 80% of last week's views; keeping 3 reels and 2 photos a day, " +
@@ -528,7 +583,12 @@ export const demoApi: StudioApi = {
     if (decision === "approved" && blocking.length)  // same refusal as the API (409)
       return Promise.reject(new Error("Can't approve: the rules check found problems that would hurt monetization. " +
         "Request changes or reject. " + blocking.map((i) => i.message).join(" ")));
+    ev(item, now, "reviewer", "decision", { decision, notes: "" });
     if (decision === "revise") {
+      const n = (item.log ?? []).filter((e) => e.kind === "drafted").length + 1;
+      ev(item, now + 2 * SEC, "creator", "drafted", { draft: n, title: item.title });
+      ev(item, now + 5 * SEC, "rules", "rules_passed");
+      ev(item, now + 14 * SEC, "system", "review_requested", { blocked: false });
       // the Creator's rewrite drops the bait; the demo shows the redraft passing the check
       item.compliance = CLEAN;
       if (item.hook.startsWith("Comment YES")) item.hook = "NASA turned pressure waves from Perseus into sound.";
@@ -540,6 +600,11 @@ export const demoApi: StudioApi = {
       const ours = (p: Platform) => p === "instagram" || item.format === "photo" || item.format === "story";
       item.publish = item.platforms.map((p) =>
         job(p, ours(p) ? "queued" : "scheduled", Math.max(item.publishAt, now + HOUR), null, item.format));
+      ev(item, now + SEC, "publisher", "publish_planned", {
+        posts: item.platforms.map((p) => ({ platform: p, publish_at: new Date(Math.max(item.publishAt, now + HOUR)).toISOString() })) });
+      for (const pub of item.publish)
+        ev(item, now + 5 * SEC, ours(pub.platform) ? "publisher" : "platform", pub.status,
+          { platform: pub.platform, permalink: pub.permalink, publish_at: pub.scheduled_for });
     } else if (decision === "revise") {
       item.timeline.push(...(item.format === "text"
         ? [[now, "drafting"], [now + 6 * SEC, "awaiting_approval"]] as [number, ItemStatus][]
@@ -553,6 +618,15 @@ export const demoApi: StudioApi = {
   accounts: () => wait([...DEMO_ACCOUNTS]),
 
   platform: (platform: Platform) => wait(platformOverview(platform)),
+  activity: (itemId: string) => {
+    const now = Date.now();
+    let item: DemoItem | undefined;
+    for (const r of getRuns()) item ??= r.items.find((i) => i.id === itemId);
+    const events: ActivityEvent[] = (item?.log ?? []).filter((e) => e.at <= now).sort((a, b) => a.at - b.at)
+      .map((e, i) => ({ id: `${itemId}-e${i}`, at: new Date(e.at).toISOString(), actor: e.actor, kind: e.kind,
+        message: e.kind, data: e.data }));
+    return wait(events);
+  },
   me: () => wait({ user_id: "demo-user", is_admin: true }),
   setup: () => {
     const has = (k: string) => demoSettings.has(k);

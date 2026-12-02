@@ -21,10 +21,12 @@ No keys, database or backend needed. Sample data, with simulated agents:
 cd frontend && npm install && npm run demo
 ```
 
-Open http://localhost:3000. On **Agent runs**, click **Start run** to watch the Strategist plan
+Open http://localhost:3000. It opens on **Start**: pick Facebook, Instagram or YouTube and it walks you
+through only that platform's steps, one at a time, in Hindi or English (toggle at the top). On **Agent runs**, click **Start run** to watch the Strategist plan
 and each video move through Creator → Render → Review. Approve or send videos back on
 **Approvals**. **Briefs** lets you create, edit and delete channel briefs (including which post
-formats to use), and start a run from one. **Analytics** shows a sample 30-day views goal. Demo mode is
+formats to use), and start a run from one. Every post has an **Activity** timeline: who did what and when
+(planned, drafted, rules check, rendered, your decision, queued, published, errors). **Analytics** shows a sample 30-day views goal. Demo mode is
 compiled out of production builds.
 
 ## Quick start (local)
@@ -77,7 +79,9 @@ TEST_DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/studio_test pyte
 
 ## Everything else is set up in the portal
 
-After the first deploy, open the dashboard and go to **Setup**: it lists what's left and is where the
+After the first deploy, open the dashboard. **Start** is the easy path: choose a platform and follow the
+numbered steps (each has a plain-language "why", the exact clicks, an "Open the website" button, and a
+**Save and check** box that tests the key). Steps tick themselves off when done. **Setup**: it lists what's left and is where the
 installation admin (the first person to sign in) saves the Claude, storage, Pexels, ElevenLabs, Meta and Google
 keys (encrypted; each with a **Test connection** button). The **Music** page manages background music. Only the
 bootstrap settings stay in `.env`: `DATABASE_URL`, `CHECKPOINT_DB_URL`, `REDIS_URL`, `TOKEN_ENCRYPTION_KEY`,

@@ -295,6 +295,8 @@ music_tracks(id, s3_key, title, artist, mood, duration_s, source, source_page,
 goals(id, workspace_id, social_account_id, metric, target, starts_on, days,
       timezone)  -- e.g. 1,000,000 views in 30 days; progress from post_metrics
 post_metrics(time, publish_job_id, metrics jsonb)  -- Timescale hypertable
+post_events(id, content_item_id, created_at, actor, kind, message, data jsonb,
+            user_id)  -- per-post activity log, GET /api/items/{id}/activity
 
 Deleting a workspace cascades to everything it owns. To disconnect a social
 account but keep its analytics, set social_accounts.status rather than deleting.
@@ -313,7 +315,7 @@ Social-Media-Automation/
 │   ├── Dockerfile                  # python 3.12 + ffmpeg
 │   ├── pyproject.toml
 │   ├── alembic.ini
-│   ├── migrations/versions/        # 0001 schema, 0002 Timescale, 0003 brief soft delete, 0004 formats/scheduler/goals, 0005 rules report, 0006 portal settings + music library
+│   ├── migrations/versions/        # 0001 schema, 0002 Timescale, 0003 brief soft delete, 0004 formats/scheduler/goals, 0005 rules report, 0006 portal settings + music library, 0007 post activity log
 │   ├── tests/                      # render, HITL graph, auth, Postgres integration
 │   └── app/
 │       ├── main.py                 # FastAPI app factory

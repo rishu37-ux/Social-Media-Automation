@@ -7,6 +7,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { api, type Platform, type PlatformOverview, type PlatformPost } from "@/lib/api";
 import { DEMO } from "@/lib/demo-flag";
 import { FORMAT_LABEL } from "@/lib/formats";
+import { ActivityToggle } from "@/components/activity-log";
 import { useStudioSession } from "@/lib/session";
 
 // Same validated palette slots as the Analytics chart. Orange and aqua are under 3:1 on white,
@@ -206,6 +207,7 @@ function Overview({ d, color, label }: { d: PlatformOverview; color: string; lab
                     {x.permalink && <> · <a href={x.permalink} target="_blank" rel="noreferrer" className="underline">open</a></>}
                   </span>
                   {x.error && <span className="text-xs text-red-700">{x.error}</span>}
+                  <ActivityToggle itemId={x.id} />
                 </li>
               );
             })}

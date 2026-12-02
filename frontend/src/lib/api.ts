@@ -216,6 +216,18 @@ export interface PlatformPost {
   likes: number;
 }
 
+export type Actor = "strategist" | "creator" | "rules" | "renderer" | "reviewer" | "publisher" | "platform" | "system";
+
+export interface ActivityEvent {
+  id: string;
+  at: string;
+  actor: Actor;
+  kind: string;
+  message: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data: Record<string, any>;
+}
+
 export interface ApiAuth {
   getToken: GetToken;
   /** Omit only for user-level endpoints (/api/me/*). */
@@ -269,6 +281,7 @@ const httpApi = (auth: ApiAuth) => ({
   deleteBrief: (id: string) => request<void>(`/api/briefs/${id}`, auth, { method: "DELETE" }),
   startRun: (briefId: string) => request<{ run_id: string }>(`/api/briefs/${briefId}/runs`, auth, { method: "POST" }),
   approvals: () => request<ApprovalItem[]>("/api/approvals", auth),
+  activity: (itemId: string) => request<ActivityEvent[]>(`/api/items/${itemId}/activity`, auth),
   decide: (id: string, decision: Decision, notes = "") =>
     request<{ ok: boolean }>(`/api/items/${id}/decision`, auth, {
       method: "POST",

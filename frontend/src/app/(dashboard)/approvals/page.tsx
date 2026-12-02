@@ -5,6 +5,7 @@ import { useState } from "react";
 import { api, type ApprovalItem, type Decision, type Platform, type RulesReport } from "@/lib/api";
 import { DEMO } from "@/lib/demo-flag";
 import { FORMAT_LABEL } from "@/lib/formats";
+import { ActivityToggle } from "@/components/activity-log";
 import { useStudioSession } from "@/lib/session";
 
 export default function ApprovalsPage() {
@@ -80,6 +81,7 @@ function ApprovalCard({ item, busy: pending, canEdit, onDecide }: {
         })}
       </p>
       <RulesPanel report={item.compliance} />
+      <ActivityToggle itemId={item.id} />
       <textarea value={notes} onChange={(e) => setNotes(e.target.value)}
         placeholder={blocking.length ? "Notes for the Creator (optional: the problems above are sent anyway)" : "Revision notes (optional)"}
         className="rounded-md border bg-white p-2 text-sm" rows={2} aria-label="Revision notes" />

@@ -1,5 +1,6 @@
 import { ClerkProvider, UserButton } from "@clerk/nextjs";
 import type { Metadata } from "next";
+import { LangToggle } from "@/components/lang-toggle";
 import { Nav } from "@/components/nav";
 import { DEMO } from "@/lib/demo-flag";
 import "./globals.css";
@@ -19,7 +20,8 @@ function Shell({ children }: { children: React.ReactNode }) {
               <div className="order-last w-full sm:order-none sm:w-auto">
                 <Nav />
               </div>
-              <div className="ml-auto">
+              <div className="ml-auto flex items-center gap-2">
+                <LangToggle />
                 {DEMO ? (
                   <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800">
                     Demo data

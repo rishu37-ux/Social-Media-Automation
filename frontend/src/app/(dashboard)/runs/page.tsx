@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api, type AgentRun, type ItemStatus, type Platform, type PublishStatus, type RunItem } from "@/lib/api";
 import { DEMO } from "@/lib/demo-flag";
 import { FORMAT_LABEL } from "@/lib/formats";
+import { ActivityToggle } from "@/components/activity-log";
 import { useStudioSession } from "@/lib/session";
 
 const STAGES = ["Strategist", "Creator", "Render", "Review", "Publisher"] as const;
@@ -113,7 +114,7 @@ export default function RunsPage() {
         <p className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           Setup isn&apos;t finished: {missing.length} {missing.length === 1 ? "step" : "steps"} left
           (next: {missing[0].title.charAt(0).toLowerCase() + missing[0].title.slice(1)}).
-          <Link href="/setup" className="font-medium underline">Finish setup →</Link>
+          <Link href="/start" className="font-medium underline">Finish setup →</Link>
         </p>
       )}
       {runs.isLoading && <p className="text-sm text-neutral-500">Loading…</p>}
@@ -199,6 +200,7 @@ function ItemRow({ item }: { item: RunItem }) {
         {item.publish.filter((p) => p.error).map((p) => (
           <p key={p.platform} className="mt-1 text-xs text-red-700">{PLATFORM_LABEL[p.platform]}: {p.error}</p>
         ))}
+        <div className="mt-1.5"><ActivityToggle itemId={item.id} /></div>
       </div>
       <ol className="flex items-center" aria-label="Pipeline progress">
         {STAGES.map((stage, i) => (

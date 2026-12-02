@@ -11,11 +11,15 @@ import type {
   Goal,
   GoalInput,
   ItemStatus,
+  Mood,
+  MusicTrack,
   Platform,
   PostFormat,
   PublishStatus,
   RulesReport,
   RunItem,
+  SettingsGroup,
+  SetupStatus,
   SocialAccount,
   StudioApi,
 } from "./api";
@@ -230,6 +234,52 @@ const getGoals = (): DemoGoal[] => {
   return goals;
 };
 
+// ---- Setup page and music library (mirror backend/app/core/integrations.py and api/routes/music.py) ----
+
+const SETTING_GROUPS: [string, string, [string, string, boolean, string?][]][] = [
+  ["anthropic", "Claude (the agents)", [["anthropic_api_key", "API key", true, "sk-ant-…"]]],
+  ["storage", "Media storage (S3 or Cloudflare R2)", [
+    ["s3_bucket", "Bucket name", false, "social-studio-media"], ["s3_region", "Region", false, "us-east-1 (R2: auto)"],
+    ["s3_endpoint_url", "Endpoint URL", false, "Blank for AWS; R2: https://<account>.r2.cloudflarestorage.com"],
+    ["aws_access_key_id", "Access key ID", true], ["aws_secret_access_key", "Secret access key", true]]],
+  ["pexels", "Pexels (stock photos and video)", [["pexels_api_key", "API key", true]]],
+  ["elevenlabs", "ElevenLabs (voiceover for videos)", [
+    ["elevenlabs_api_key", "API key", true], ["elevenlabs_default_voice_id", "Voice ID", false]]],
+  ["meta", "Meta app (Facebook and Instagram)", [["meta_app_id", "App ID", false], ["meta_app_secret", "App secret", true]]],
+  ["google", "Google (YouTube)", [
+    ["google_client_id", "OAuth client ID", false, "….apps.googleusercontent.com"], ["google_client_secret", "OAuth client secret", true]]],
+];
+const demoSettings = new Map<string, [string, "portal" | "server"]>([
+  ["anthropic_api_key", ["sk-ant-demo-7f3a", "portal"]], ["s3_bucket", ["cosmos-shorts-media", "portal"]],
+  ["s3_region", ["auto", "portal"]], ["s3_endpoint_url", ["https://demo.r2.cloudflarestorage.com", "portal"]],
+  ["aws_access_key_id", ["AKIADEMO9Q2K", "portal"]], ["aws_secret_access_key", ["demo-secret-x81c", "portal"]],
+  ["pexels_api_key", ["pexels-demo-55d1", "server"]], ["meta_app_id", ["1234567890123", "portal"]],
+  ["meta_app_secret", ["meta-demo-secret-b2e9", "portal"]],
+]);
+
+function settingsView(): SettingsGroup[] {
+  return SETTING_GROUPS.map(([group, title, fields]) => ({
+    group, title,
+    fields: fields.map(([key, label, secret, placeholder]) => {
+      const v = demoSettings.get(key);
+      return { key, label, secret, placeholder: placeholder ?? "", source: v ? v[1] : "none",
+        preview: v ? (secret ? `••••${v[0].slice(-4)}` : v[0]) : null };
+    }),
+  }));
+}
+
+let tracks: MusicTrack[] | null = null;
+const getTracks = (): MusicTrack[] =>
+  (tracks ??= [
+    { id: "t1", title: "Floating Cities", artist: "Kevin MacLeod", mood: "calm", duration_s: 192.4,
+      source: "Wikimedia Commons", source_page: "https://commons.wikimedia.org/wiki/File:Example_demo.ogg",
+      license: "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0)",
+      attribution: 'Music: "Floating Cities" by Kevin MacLeod, CC BY 4.0 https://creativecommons.org/licenses/by/4.0' },
+    { id: "t2", title: "Gymnopédie No. 1", artist: "Erik Satie (Musopen recording)", mood: "calm", duration_s: 201.0,
+      source: "Wikimedia Commons", source_page: "https://commons.wikimedia.org/wiki/File:Example_demo_2.ogg",
+      license: "Public domain", attribution: null },
+  ]);
+
 let seeded: DemoRun[] | null = null;
 const getRuns = (): DemoRun[] => (seeded ??= seedRuns());
 
@@ -406,6 +456,69 @@ export const demoApi: StudioApi = {
   },
 
   accounts: () => wait([...DEMO_ACCOUNTS]),
+
+  me: () => wait({ user_id: "demo-user", is_admin: true }),
+  setup: () => {
+    const has = (k: string) => demoSettings.has(k);
+    const status: SetupStatus = {
+      is_admin: true,
+      redirect_urls: { meta: "https://api.your-domain.com/api/accounts/meta/callback",
+        google: "https://api.your-domain.com/api/accounts/youtube/callback" },
+      steps: [
+        { id: "claude", title: "Add your Claude API key", done: has("anthropic_api_key"), optional: false, href: "/setup#anthropic" },
+        { id: "storage", title: "Connect media storage (S3 or R2)",
+          done: has("s3_bucket") && has("aws_access_key_id") && has("aws_secret_access_key"), optional: false, href: "/setup#storage" },
+        { id: "pexels", title: "Add a Pexels key for stock photos and video", done: has("pexels_api_key"), optional: false, href: "/setup#pexels" },
+        { id: "meta_app", title: "Add your Meta app ID and secret", done: has("meta_app_id") && has("meta_app_secret"), optional: false, href: "/setup#meta" },
+        { id: "facebook", title: "Connect your Facebook Page", done: DEMO_ACCOUNTS.some((a) => a.platform === "facebook"), optional: false, href: "/accounts" },
+        { id: "brief", title: "Create a channel brief", done: getBriefs().length > 0, optional: false, href: "/briefs" },
+        { id: "music", title: "Add licensed background music (needed for videos)", done: getTracks().length > 0, optional: true, href: "/music" },
+        { id: "voice", title: "Add an ElevenLabs key for voiceovers (needed for videos)", done: has("elevenlabs_api_key"), optional: true, href: "/setup#elevenlabs" },
+        { id: "goal", title: "Set a views goal", done: getGoals().length > 0, optional: true, href: "/analytics" },
+      ],
+    };
+    return wait(status);
+  },
+  settings: () => wait(settingsView()),
+  saveSettings: (values: Record<string, string | null>) => {
+    for (const [k, v] of Object.entries(values)) {
+      if (v && v.trim()) demoSettings.set(k, [v.trim(), "portal"]);
+      else demoSettings.delete(k);
+    }
+    return wait(settingsView());
+  },
+  testSettings: (group: string) => {
+    const fields = SETTING_GROUPS.find(([g]) => g === group)?.[2] ?? [];
+    const missing = fields.filter(([key, , secret]) => secret && !demoSettings.has(key));
+    return wait(missing.length
+      ? { ok: false, message: `No ${missing.map(([, label]) => label).join(" or ")} saved` }
+      : { ok: true, message: "Works (demo: no real request was made)" });
+  },
+  music: () => wait([...getTracks()]),
+  addMusicFromCommons: (title: string, mood: Mood) => {
+    if (/-SA|share/i.test(title))
+      return Promise.reject(new Error("Not added: CC BY-SA 4.0: share-alike/copyleft would apply to the whole video"));
+    const name = title.replace(/^File:/, "").replace(/\.[a-z0-9]+$/i, "");
+    const t: MusicTrack = { id: nextId("track"), title: name, artist: "Kevin MacLeod", mood, duration_s: 180,
+      source: "Wikimedia Commons", source_page: `https://commons.wikimedia.org/wiki/${encodeURIComponent(title)}`,
+      license: "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0)",
+      attribution: `Music: "${name}" by Kevin MacLeod, CC BY 4.0 https://creativecommons.org/licenses/by/4.0` };
+    getTracks().push(t);
+    return wait(t);
+  },
+  uploadMusic: (form: FormData) => {
+    const get = (k: string) => String(form.get(k) ?? "").trim();
+    if (!get("license")) return Promise.reject(new Error("Describe the licence you hold for this track."));
+    const t: MusicTrack = { id: nextId("track"), title: get("title"), artist: get("artist") || null,
+      mood: get("mood") as Mood, duration_s: 150, source: get("source"), source_page: get("source_page") || null,
+      license: get("license"), attribution: get("attribution") || null };
+    getTracks().push(t);
+    return wait(t);
+  },
+  deleteMusic: (id: string) => {
+    tracks = getTracks().filter((t) => t.id !== id);
+    return wait(undefined);
+  },
   goals: () => wait(getGoals().map(({ goal, daily }) => goalProgress(goal, daily, isoDay(Date.now())))),
   createGoal: (input: GoalInput) => {
     const account = DEMO_ACCOUNTS.find((a) => a.id === input.social_account_id);

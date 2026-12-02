@@ -289,6 +289,9 @@ media_assets(id, content_item_id, kind, s3_key, duration_s,
 publish_jobs(id, content_item_id, social_account_id, scheduled_for,
              idempotency_key UNIQUE, remote_post_id, status, error,
              request jsonb)  -- for posts our scheduler publishes
+app_settings(key, encrypted_value, updated_at, updated_by)  -- Setup page keys
+music_tracks(id, s3_key, title, artist, mood, duration_s, source, source_page,
+             license, attribution)  -- licensed background music
 goals(id, workspace_id, social_account_id, metric, target, starts_on, days,
       timezone)  -- e.g. 1,000,000 views in 30 days; progress from post_metrics
 post_metrics(time, publish_job_id, metrics jsonb)  -- Timescale hypertable
@@ -310,13 +313,14 @@ Social-Media-Automation/
 │   ├── Dockerfile                  # python 3.12 + ffmpeg
 │   ├── pyproject.toml
 │   ├── alembic.ini
-│   ├── migrations/versions/        # 0001 schema, 0002 Timescale, 0003 brief soft delete, 0004 formats/scheduler/goals, 0005 rules report
+│   ├── migrations/versions/        # 0001 schema, 0002 Timescale, 0003 brief soft delete, 0004 formats/scheduler/goals, 0005 rules report, 0006 portal settings + music library
 │   ├── tests/                      # render, HITL graph, auth, Postgres integration
 │   └── app/
 │       ├── main.py                 # FastAPI app factory
 │       ├── core/
 │       │   ├── config.py           # pydantic-settings
 │       │   ├── security.py         # token encryption (AES-GCM)
+│       │   ├── integrations.py     # service keys: portal (encrypted) first, then .env
 │       │   └── llm.py              # Claude client + structured-output helper
 │       ├── db/
 │       │   ├── session.py
@@ -358,6 +362,8 @@ Social-Media-Automation/
 │               ├── accounts.py     # OAuth connect/callback
 │               ├── briefs.py       # channel briefs: list, create, edit, delete (soft)
 │               ├── goals.py        # views goals + daily progress
+│               ├── settings.py     # Setup page: keys (encrypted), connection tests, checklist
+│               ├── music.py        # music library: Commons import, uploads
 │               ├── runs.py         # runs + pipeline status, approvals, decisions
 │               └── analytics.py    # Timescale daily views
 ├── frontend/
@@ -374,6 +380,8 @@ Social-Media-Automation/
 │           ├── layout.tsx          # ClerkProvider + React Query
 │           ├── sign-in/, sign-up/  # Clerk hosted components
 │           └── (dashboard)/        # layout wraps pages in WorkspaceGate
+│               ├── setup/page.tsx      # checklist + service keys + connection tests
+│               ├── music/page.tsx      # background music library
 │               ├── runs/page.tsx       # agent pipeline per video, start a run
 │               ├── briefs/page.tsx     # channel briefs: list, create, edit, delete
 │               ├── accounts/page.tsx   # connected accounts + OAuth connect

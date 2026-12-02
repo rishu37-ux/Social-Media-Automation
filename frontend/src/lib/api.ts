@@ -141,6 +141,52 @@ export interface GoalInput {
   timezone: string;
 }
 
+export interface SettingField {
+  key: string;
+  label: string;
+  secret: boolean;
+  placeholder: string;
+  /** "portal": saved on the Setup page; "server": from the server's .env; "none": not set */
+  source: "portal" | "server" | "none";
+  /** Secrets: "••••" + last 4 characters. Other settings: the value. */
+  preview: string | null;
+}
+
+export interface SettingsGroup {
+  group: string;
+  title: string;
+  fields: SettingField[];
+}
+
+export interface SetupStep {
+  id: string;
+  title: string;
+  done: boolean;
+  optional: boolean;
+  href: string;
+}
+
+export interface SetupStatus {
+  steps: SetupStep[];
+  redirect_urls: { meta: string; google: string };
+  is_admin: boolean;
+}
+
+export type Mood = "calm" | "uplifting" | "dramatic" | "mysterious" | "energetic" | "lofi";
+export const MOODS: Mood[] = ["calm", "uplifting", "dramatic", "mysterious", "energetic", "lofi"];
+
+export interface MusicTrack {
+  id: string;
+  title: string;
+  artist: string | null;
+  mood: Mood;
+  duration_s: number;
+  source: string;
+  source_page: string | null;
+  license: string;
+  attribution: string | null;
+}
+
 export interface ApiAuth {
   getToken: GetToken;
   /** Omit only for user-level endpoints (/api/me/*). */
@@ -171,7 +217,7 @@ async function request<T>(path: string, auth: ApiAuth, init: RequestInit = {}): 
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${await auth.getToken()}`);
   if (auth.workspaceId) headers.set("X-Workspace-Id", auth.workspaceId);
-  if (init.body) headers.set("Content-Type", "application/json");
+  if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
 
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
   if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
@@ -200,6 +246,18 @@ const httpApi = (auth: ApiAuth) => ({
       body: JSON.stringify({ decision, notes }),
     }),
   accounts: () => request<SocialAccount[]>("/api/accounts", auth),
+  me: () => request<{ user_id: string; is_admin: boolean }>("/api/me", auth),
+  setup: () => request<SetupStatus>("/api/setup", auth),
+  settings: () => request<SettingsGroup[]>("/api/settings", auth),
+  saveSettings: (values: Record<string, string | null>) =>
+    request<SettingsGroup[]>("/api/settings", auth, { method: "PUT", body: JSON.stringify({ values }) }),
+  testSettings: (group: string) =>
+    request<{ ok: boolean; message: string }>(`/api/settings/test/${group}`, auth, { method: "POST" }),
+  music: () => request<MusicTrack[]>("/api/music", auth),
+  addMusicFromCommons: (title: string, mood: Mood) =>
+    request<MusicTrack>("/api/music/commons", auth, { method: "POST", body: JSON.stringify({ title, mood }) }),
+  uploadMusic: (form: FormData) => request<MusicTrack>("/api/music/upload", auth, { method: "POST", body: form }),
+  deleteMusic: (id: string) => request<void>(`/api/music/${id}`, auth, { method: "DELETE" }),
   goals: () => request<Goal[]>("/api/goals", auth),
   createGoal: (goal: GoalInput) => request<Goal>("/api/goals", auth, { method: "POST", body: JSON.stringify(goal) }),
   deleteGoal: (id: string) => request<void>(`/api/goals/${id}`, auth, { method: "DELETE" }),

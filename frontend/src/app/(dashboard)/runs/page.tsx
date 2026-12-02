@@ -66,6 +66,8 @@ export default function RunsPage() {
     refetchInterval: DEMO ? 1_000 : 10_000,
   });
   const briefs = useQuery({ queryKey: ["briefs", session.workspaceId], queryFn: client.briefs });
+  const setup = useQuery({ queryKey: ["setup", session.workspaceId], queryFn: client.setup });
+  const missing = setup.data?.steps.filter((s) => !s.optional && !s.done) ?? [];
   const [briefId, setBriefId] = useState<string>("");
   useEffect(() => {
     if (!briefId && briefs.data?.length) setBriefId(briefs.data[0].id);
@@ -107,6 +109,13 @@ export default function RunsPage() {
         )}
       </div>
 
+      {missing.length > 0 && (
+        <p className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Setup isn&apos;t finished: {missing.length} {missing.length === 1 ? "step" : "steps"} left
+          (next: {missing[0].title.charAt(0).toLowerCase() + missing[0].title.slice(1)}).
+          <Link href="/setup" className="font-medium underline">Finish setup →</Link>
+        </p>
+      )}
       {runs.isLoading && <p className="text-sm text-neutral-500">Loading…</p>}
       {runs.error && <p className="text-sm text-red-600">Could not load runs: {String(runs.error)}</p>}
       {runs.data?.length === 0 && (

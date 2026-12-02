@@ -74,6 +74,14 @@ throwaway database. They reset its schema:
 TEST_DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/studio_test pytest -q
 ```
 
+## Everything else is set up in the portal
+
+After the first deploy, open the dashboard and go to **Setup**: it lists what's left and is where the
+installation admin (the first person to sign in) saves the Claude, storage, Pexels, ElevenLabs, Meta and Google
+keys (encrypted; each with a **Test connection** button). The **Music** page manages background music. Only the
+bootstrap settings stay in `.env`: `DATABASE_URL`, `CHECKPOINT_DB_URL`, `REDIS_URL`, `TOKEN_ENCRYPTION_KEY`,
+`PUBLIC_BASE_URL`, `FRONTEND_URL` and the Clerk keys. Values in `.env` still work as fallbacks.
+
 ## Auth (Clerk)
 
 1. Create a Clerk application; copy the keys into `frontend/.env.local` (see `frontend/.env.local.example`).

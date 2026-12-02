@@ -553,8 +553,17 @@ def test_portal_settings_admin_and_checklist(monkeypatch):
     with pytest.raises(HTTPException):
         run(st.update_settings(st.SettingsUpdate(values={"not_a_setting": "x"}), admin))
 
-    assert run(st.test_group("anthropic", admin)) == {"ok": False, "message": "No API key saved"} or \
-        integrations.source("anthropic_api_key") == "server"
+    if integrations.source("anthropic_api_key") == "none":
+        assert run(st.test_group("ai", admin))["ok"] is False
+    with pytest.raises(HTTPException):  # dropdown settings only take their listed values
+        run(st.update_settings(st.SettingsUpdate(values={"ai_provider": "skynet"}), admin))
+    with pytest.raises(HTTPException):
+        run(st.update_settings(st.SettingsUpdate(values={"ai_base_url": "ftp://x"}), admin))
+    run(st.update_settings(st.SettingsUpdate(values={"ai_provider": "gemini"}), admin))
+    assert run(st.test_group("ai", admin)) == {"ok": False, "message": "Add your Gemini (Google) API key"}
+    assert run(st.ai_models("gemini", admin)) == {"models": [], "message": "Add your Gemini (Google) API key"}
+    assert [p["id"] for p in run(st.ai_providers(admin))][:3] == ["anthropic", "openai", "gemini"]
+    run(st.update_settings(st.SettingsUpdate(values={"ai_provider": None}), admin))
     assert run(st.test_group("google", admin))["ok"] is False
 
     ws = uuid.UUID(run(repo.create_workspace(first, "Setup ws"))["id"])

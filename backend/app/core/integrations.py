@@ -31,19 +31,39 @@ class Field:
     secret: bool
     env: str  # Settings attribute or environment variable used as the fallback
     placeholder: str = ""
+    options: tuple[str, ...] = ()  # a fixed choice (shown as a dropdown); empty: free text
 
 
 GROUPS: dict[str, str] = {
-    "anthropic": "Claude (the agents)",
+    "ai": "AI model (the agents)",
+    "voice": "Voice (voiceover for videos)",
     "storage": "Media storage (S3 or Cloudflare R2)",
-    "pexels": "Pexels (stock photos and video)",
-    "elevenlabs": "ElevenLabs (voiceover for videos)",
+    "pexels": "Pexels (free stock photos and video)",
+    "pixabay": "Pixabay (free stock photos and video)",
     "meta": "Meta app (Facebook and Instagram)",
     "google": "Google (YouTube)",
 }
 
+# Must match app.core.ai_providers.PROVIDERS (checked by a test); kept here to avoid an import cycle.
+AI_PROVIDER_IDS = ("anthropic", "openai", "gemini", "groq", "openrouter", "deepseek", "mistral", "ollama", "custom")
+VOICE_PROVIDER_IDS = ("auto", "edge", "piper", "elevenlabs", "openai")
+
 FIELDS: list[Field] = [
-    Field("anthropic_api_key", "API key", "anthropic", True, "anthropic_api_key", "sk-ant-…"),
+    Field("ai_provider", "Provider", "ai", False, "AI_PROVIDER", "anthropic", AI_PROVIDER_IDS),
+    Field("ai_model", "Model", "ai", False, "AI_MODEL", "Blank: the provider's default"),
+    Field("ai_base_url", "Base URL (Ollama or custom)", "ai", False, "AI_BASE_URL", "https://…/v1"),
+    Field("anthropic_api_key", "Claude (Anthropic) key", "ai", True, "anthropic_api_key", "sk-ant-…"),
+    Field("openai_api_key", "OpenAI key", "ai", True, "OPENAI_API_KEY", "sk-…"),
+    Field("gemini_api_key", "Gemini key", "ai", True, "GEMINI_API_KEY", "AIza…"),
+    Field("groq_api_key", "Groq key", "ai", True, "GROQ_API_KEY", "gsk_…"),
+    Field("openrouter_api_key", "OpenRouter key", "ai", True, "OPENROUTER_API_KEY", "sk-or-…"),
+    Field("deepseek_api_key", "DeepSeek key", "ai", True, "DEEPSEEK_API_KEY", "sk-…"),
+    Field("mistral_api_key", "Mistral key", "ai", True, "MISTRAL_API_KEY"),
+    Field("custom_ai_api_key", "Custom API key", "ai", True, "CUSTOM_AI_API_KEY"),
+    Field("voice_provider", "Voice", "voice", False, "VOICE_PROVIDER", "auto", VOICE_PROVIDER_IDS),
+    Field("voice_name", "Voice name", "voice", False, "VOICE_NAME", "Blank: a default voice for the post's language"),
+    Field("elevenlabs_api_key", "ElevenLabs key", "voice", True, "elevenlabs_api_key"),
+    Field("elevenlabs_default_voice_id", "ElevenLabs voice ID", "voice", False, "elevenlabs_default_voice_id"),
     Field("s3_bucket", "Bucket name", "storage", False, "s3_bucket", "social-studio-media"),
     Field("s3_region", "Region", "storage", False, "s3_region", "us-east-1 (R2: auto)"),
     Field("s3_endpoint_url", "Endpoint URL", "storage", False, "s3_endpoint_url",
@@ -51,8 +71,7 @@ FIELDS: list[Field] = [
     Field("aws_access_key_id", "Access key ID", "storage", True, "AWS_ACCESS_KEY_ID"),
     Field("aws_secret_access_key", "Secret access key", "storage", True, "AWS_SECRET_ACCESS_KEY"),
     Field("pexels_api_key", "API key", "pexels", True, "pexels_api_key"),
-    Field("elevenlabs_api_key", "API key", "elevenlabs", True, "elevenlabs_api_key"),
-    Field("elevenlabs_default_voice_id", "Voice ID", "elevenlabs", False, "elevenlabs_default_voice_id"),
+    Field("pixabay_api_key", "API key", "pixabay", True, "PIXABAY_API_KEY"),
     Field("meta_app_id", "App ID", "meta", False, "meta_app_id"),
     Field("meta_app_secret", "App secret", "meta", True, "meta_app_secret"),
     Field("google_client_id", "OAuth client ID", "google", False, "google_client_id", "….apps.googleusercontent.com"),

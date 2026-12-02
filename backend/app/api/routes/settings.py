@@ -34,6 +34,7 @@ def _settings_view() -> list[dict]:
     return [{
         "group": g, "title": title,
         "fields": [{"key": f.key, "label": f.label, "secret": f.secret, "placeholder": f.placeholder,
+                    "options": list(f.options),
                     "source": source(f.key), "preview": _preview(f.key)} for f in FIELDS if f.group == g],
     } for g, title in GROUPS.items()]
 
@@ -61,6 +62,10 @@ async def update_settings(body: SettingsUpdate, user: AuthUser = Depends(require
                 continue
             if len(value) > 4000 or any(c in value for c in "\r\n"):
                 raise HTTPException(400, f"{BY_KEY[key].label}: not a valid value")
+            if BY_KEY[key].options and value not in BY_KEY[key].options:
+                raise HTTPException(400, f"{BY_KEY[key].label}: choose one of {', '.join(BY_KEY[key].options)}")
+            if key == "ai_base_url" and not re.fullmatch(r"https?://\S+", value):
+                raise HTTPException(400, "Base URL: start with http:// or https://")
             enc = encrypt_secret({"v": value})
             await db.execute(insert(AppSetting).values(key=key, encrypted_value=enc, updated_by=user.user_id)
                              .on_conflict_do_update(index_elements=["key"],
@@ -73,13 +78,21 @@ async def update_settings(body: SettingsUpdate, user: AuthUser = Depends(require
 
 # ---------- connection tests ----------
 
-async def _test_anthropic() -> str:
-    import anthropic
-    key = setting("anthropic_api_key")
-    if not key:
-        raise ValueError("No API key saved")
-    await anthropic.AsyncAnthropic(api_key=key, max_retries=0).models.list(limit=1)
-    return "Claude API key works"
+async def _test_ai() -> str:
+    from app.core.ai_providers import current_ai
+    from app.core.llm import list_models
+
+    cfg = await asyncio.to_thread(current_ai)
+    try:
+        models = await list_models()
+    except Exception as exc:
+        if getattr(exc, "status_code", None) in (401, 403):
+            raise ValueError(f"{cfg.provider.name} rejected the key") from None
+        raise ValueError(f"Couldn't reach {cfg.provider.name}: {exc}") from None
+    if models and cfg.model not in models and cfg.provider.id not in ("openrouter",):
+        return (f"{cfg.provider.name} key works, but it doesn't list the model {cfg.model!r}. "
+                "Pick one from the model list")
+    return f"{cfg.provider.name} works. The agents will use {cfg.model}"
 
 
 async def _test_storage() -> str:
@@ -110,12 +123,44 @@ async def _test_pexels() -> str:
     return "Pexels key works"
 
 
-async def _test_elevenlabs() -> str:
-    key = setting("elevenlabs_api_key")
+async def _test_pixabay() -> str:
+    key = setting("pixabay_api_key")
     if not key:
         raise ValueError("No API key saved")
-    await _http_ok("https://api.elevenlabs.io/v1/models", headers={"xi-api-key": key})
-    return "ElevenLabs key works" + ("" if setting("elevenlabs_default_voice_id") else "; add a voice ID too")
+    r = await _http_ok("https://pixabay.com/api/", params={"key": key, "q": "space", "per_page": 3})
+    if "hits" not in r.json():
+        raise ValueError("Pixabay didn't accept this key")
+    return "Pixabay key works"
+
+
+async def _test_voice() -> str:
+    from app.pipeline.tts import voice_plan
+
+    provider, voice = await asyncio.to_thread(voice_plan, "hi")
+    if provider == "elevenlabs":
+        key = setting("elevenlabs_api_key")
+        if not key:
+            raise ValueError("Add your ElevenLabs key")
+        await _http_ok("https://api.elevenlabs.io/v1/models", headers={"xi-api-key": key})
+        return "ElevenLabs key works" + ("" if setting("elevenlabs_default_voice_id") else "; add a voice ID too")
+    if provider == "openai":
+        if not setting("openai_api_key"):
+            raise ValueError("OpenAI voices use your OpenAI key: add it under AI model")
+        await _http_ok("https://api.openai.com/v1/models", headers={"Authorization": f"Bearer {setting('openai_api_key')}"})
+        return f"OpenAI voice works (voice: {voice})"
+    if provider == "piper":
+        from app.pipeline.tts import piper_model_path
+
+        path = piper_model_path(voice)
+        if not await asyncio.to_thread(lambda: __import__("os").path.exists(path)):
+            raise ValueError(f"Piper voice file not found on the server: {path}")
+        return f"Piper voice {voice} is installed (free, offline)"
+    import edge_tts
+
+    voices = await edge_tts.list_voices()
+    if not any(v["ShortName"] == voice for v in voices):
+        raise ValueError(f"Edge has no voice called {voice!r}")
+    return f"Free Edge voice works (Hindi posts: {voice})"
 
 
 async def _test_meta() -> str:
@@ -140,8 +185,8 @@ async def _test_google() -> str:
     return "Saved. Google checks the secret when you connect a YouTube channel"
 
 
-TESTS = {"anthropic": _test_anthropic, "storage": _test_storage, "pexels": _test_pexels,
-         "elevenlabs": _test_elevenlabs, "meta": _test_meta, "google": _test_google}
+TESTS = {"ai": _test_ai, "voice": _test_voice, "storage": _test_storage, "pexels": _test_pexels,
+         "pixabay": _test_pixabay, "meta": _test_meta, "google": _test_google}
 
 
 @router.post("/settings/test/{group}")
@@ -155,11 +200,37 @@ async def test_group(group: str, _: AuthUser = Depends(require_admin)):
         return {"ok": False, "message": message[:300]}
 
 
+@router.get("/settings/ai/providers")
+async def ai_providers(_: AuthUser = Depends(require_admin)):
+    from app.core.ai_providers import PROVIDERS
+
+    return [{"id": p.id, "name": p.name, "key_field": p.key_field, "default_model": p.default_model,
+             "needs_base_url": p.id in ("ollama", "custom"), "free": p.free, "keys_url": p.keys_url}
+            for p in PROVIDERS.values()]
+
+
+@router.get("/settings/ai/models")
+async def ai_models(provider: str | None = None, _: AuthUser = Depends(require_admin)):
+    """Models this provider offers the saved key; an empty list with a message when it can't say."""
+    from app.core.ai_providers import AINotConfigured
+    from app.core.llm import list_models
+
+    try:
+        return {"models": await list_models(provider), "message": None}
+    except AINotConfigured as exc:
+        return {"models": [], "message": str(exc)}
+    except Exception as exc:  # unreachable server, bad key: the page shows why and allows typing a model
+        return {"models": [], "message": (str(exc) or type(exc).__name__)[:300]}
+
+
 # ---------- setup checklist ----------
 
 @router.get("/setup")
 async def setup_checklist(p: Principal = Depends(current_principal)):
+    from app.core.ai_providers import ai_ready
+
     vals = await asyncio.to_thread(lambda: {k: setting(k) for k in BY_KEY})
+    ai_ok = await asyncio.to_thread(ai_ready)
     async with SessionLocal() as db:
         fb_pages = (await db.execute(select(func.count()).select_from(SocialAccount).where(
             SocialAccount.workspace_id == p.workspace_id, SocialAccount.platform == "facebook",
@@ -171,17 +242,17 @@ async def setup_checklist(p: Principal = Depends(current_principal)):
             Goal.workspace_id == p.workspace_id))).scalar_one()
     base = get_settings().public_base_url.rstrip("/")
     steps = [
-        ("claude", "Add your Claude API key", bool(vals["anthropic_api_key"]), False, "/setup#anthropic"),
+        ("ai", "Choose an AI model and add its key", ai_ok, False, "/ai"),
         ("storage", "Connect media storage (S3 or R2)",
          bool(vals["s3_bucket"] and vals["aws_access_key_id"] and vals["aws_secret_access_key"]), False, "/setup#storage"),
-        ("pexels", "Add a Pexels key for stock photos and video", bool(vals["pexels_api_key"]), False, "/setup#pexels"),
+        ("pexels", "Add a free Pexels or Pixabay key for stock photos and video",
+         bool(vals["pexels_api_key"] or vals["pixabay_api_key"]), False, "/ai#visuals"),
         ("meta_app", "Add your Meta app ID and secret", bool(vals["meta_app_id"] and vals["meta_app_secret"]), False,
          "/setup#meta"),
         ("facebook", "Connect your Facebook Page", fb_pages > 0, False, "/accounts"),
         ("brief", "Create a channel brief", briefs > 0, False, "/briefs"),
         ("music", "Add licensed background music (needed for videos)", tracks > 0, True, "/music"),
-        ("voice", "Add an ElevenLabs key for voiceovers (needed for videos)", bool(vals["elevenlabs_api_key"]), True,
-         "/setup#elevenlabs"),
+        ("voice", "Choose a voice for videos (free voices work without a key)", True, True, "/ai#voice"),
         ("goal", "Set a views goal", goals > 0, True, "/analytics"),
     ]
     return {

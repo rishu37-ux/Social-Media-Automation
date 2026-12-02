@@ -11,7 +11,7 @@ from app.pipeline.captions import build_ass
 from app.pipeline.fonts import bold_font
 from app.pipeline.music import pick_track
 from app.pipeline.storage import download_to, upload_file
-from app.pipeline.tts import Word, get_tts
+from app.pipeline.tts import Word, synthesize
 from app.pipeline.visuals import get_visual_provider
 
 log = logging.getLogger(__name__)
@@ -105,7 +105,7 @@ def render_video(content_item_id: str, script: VideoScript, brief: ChannelBrief,
     with tempfile.TemporaryDirectory(prefix="render_") as tmp:
         work = Path(tmp)
         narration = " ".join(s.voiceover.strip() for s in script.scenes)
-        vo = get_tts().synthesize(narration, str(work / "voice.mp3"))
+        vo = synthesize(narration, str(work / "voice.mp3"), brief.language)
         duration = vo.duration_s + 0.6  # small tail so the last caption isn't clipped
 
         attributions: list[str] = []

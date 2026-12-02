@@ -18,8 +18,15 @@ log = logging.getLogger(__name__)
 SIZES = {PostFormat.PHOTO: (1080, 1350), PostFormat.STORY: (1080, 1920)}
 
 
-def find_stock_photo(keywords: list[str], orientation: str, out_path: str) -> tuple[str, str]:
-    """Pexels Photos API (free for commercial use). Returns (local_path, attribution)."""
+def _save(url: str, out_path: str) -> None:
+    with httpx.stream("GET", url, timeout=60, follow_redirects=True) as resp:
+        resp.raise_for_status()
+        with open(out_path, "wb") as f:
+            for chunk in resp.iter_bytes():
+                f.write(chunk)
+
+
+def _pexels_photo(keywords: list[str], orientation: str, out_path: str) -> tuple[str, str]:
     r = httpx.get(
         "https://api.pexels.com/v1/search",
         headers={"Authorization": setting("pexels_api_key") or ""},
@@ -29,14 +36,35 @@ def find_stock_photo(keywords: list[str], orientation: str, out_path: str) -> tu
     r.raise_for_status()
     photos = r.json().get("photos", [])
     if not photos:
-        raise LookupError(f"No stock photo for {keywords}")
+        raise LookupError(f"No Pexels photo for {keywords}")
     photo = photos[0]
-    with httpx.stream("GET", photo["src"]["large2x"], timeout=60, follow_redirects=True) as resp:
-        resp.raise_for_status()
-        with open(out_path, "wb") as f:
-            for chunk in resp.iter_bytes():
-                f.write(chunk)
+    _save(photo["src"]["large2x"], out_path)
     return out_path, f"Photo by {photo['photographer']} on Pexels"
+
+
+def _pixabay_photo(keywords: list[str], orientation: str, out_path: str) -> tuple[str, str]:
+    r = httpx.get("https://pixabay.com/api/", params={
+        "key": setting("pixabay_api_key") or "", "q": " ".join(keywords)[:100], "image_type": "photo",
+        "orientation": "vertical" if orientation == "portrait" else "horizontal", "safesearch": "true",
+        "per_page": 10}, timeout=30)
+    r.raise_for_status()
+    hits = r.json().get("hits", [])
+    if not hits:
+        raise LookupError(f"No Pixabay photo for {keywords}")
+    _save(hits[0]["largeImageURL"], out_path)
+    return out_path, f"Photo by {hits[0].get('user', 'a Pixabay creator')} on Pixabay"
+
+
+def find_stock_photo(keywords: list[str], orientation: str, out_path: str) -> tuple[str, str]:
+    """A free stock photo from Pexels, else Pixabay (whichever keys are saved). Returns (local_path, attribution)."""
+    sources = [f for key, f in (("pexels_api_key", _pexels_photo), ("pixabay_api_key", _pixabay_photo)) if setting(key)]
+    errors = []
+    for find in sources or [_pexels_photo]:
+        try:
+            return find(keywords, orientation, out_path)
+        except Exception as exc:
+            errors.append(str(exc))
+    raise LookupError("; ".join(errors))
 
 
 def compose_image(src: str, overlay: str, size: tuple[int, int], out: str) -> str:

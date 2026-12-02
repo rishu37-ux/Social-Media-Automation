@@ -42,6 +42,33 @@ class PexelsStock(VisualProvider):
         raise LookupError(f"No portrait stock clip for {keywords}")
 
 
+class PixabayStock(VisualProvider):
+    """Pixabay Content License: free for commercial use, no attribution required (we credit anyway).
+
+    Pixabay asks API users to download files rather than hotlink them, which we do.
+    """
+
+    URL = "https://pixabay.com/api/videos/"
+
+    def clip_for_scene(self, prompt, keywords, seconds, out_path, orientation="portrait"):
+        r = httpx.get(self.URL, params={"key": setting("pixabay_api_key") or "", "q": " ".join(keywords)[:100],
+                                        "per_page": 20, "safesearch": "true"}, timeout=30)
+        r.raise_for_status()
+        portrait = orientation == "portrait"
+        for hit in r.json().get("hits", []):
+            if hit.get("duration", 0) < seconds:
+                continue
+            files = [f for f in hit.get("videos", {}).values()
+                     if f.get("url") and max(f.get("width", 0), f.get("height", 0)) >= 1280
+                     and (f.get("width", 0) < f.get("height", 0)) == portrait]
+            if not files:
+                continue
+            best = min(files, key=lambda f: f["width"] * f["height"])
+            _download(best["url"], out_path)
+            return out_path, f"Video by {hit.get('user', 'a Pixabay creator')} on Pixabay"
+        raise LookupError(f"No {orientation} Pixabay clip for {keywords}")
+
+
 class AsyncTextToVideo(VisualProvider):
     """Adapter shape for generative vendors (Veo, Runway, Luma, Kling...).
 
@@ -94,6 +121,7 @@ def _download(url: str, path: str) -> None:
 
 
 def get_visual_provider() -> VisualProvider:
-    # Prepend your generative adapter here once implemented, e.g.
-    # FallbackChain(VeoProvider(), PexelsStock())
-    return FallbackChain(PexelsStock())
+    """Free stock libraries whose keys are saved, Pexels first. Prepend a generative adapter once
+    implemented, e.g. FallbackChain(VeoProvider(), PexelsStock(), PixabayStock())."""
+    chain = [p for key, p in (("pexels_api_key", PexelsStock()), ("pixabay_api_key", PixabayStock())) if setting(key)]
+    return FallbackChain(*(chain or [PexelsStock()]))

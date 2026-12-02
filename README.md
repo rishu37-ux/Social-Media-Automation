@@ -5,8 +5,10 @@ vertical videos to **YouTube Shorts, Instagram Reels and Facebook Reels**.
 
 * **Architecture, diagrams, API details, stack:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 * **Agents (LangGraph):** Strategist → Creator → render → human approval → Publisher (`backend/app/agents/`)
-* **Media pipeline:** TTS voiceover, stock / text-to-video b-roll, licensed music, burned-in captions, FFmpeg 1080×1920 (`backend/app/pipeline/`)
-* **Platform connectors:** Meta Graph API (FB Page Reels, IG Reels) and YouTube Data API v3 (`backend/app/connectors/`)
+* **Post formats:** reels everywhere; long videos, photos, text posts and stories on Facebook
+* **Media pipeline:** TTS voiceover, stock / text-to-video b-roll, licensed music, burned-in captions, FFmpeg (9:16 reels, 16:9 long videos), photo and story images with Hindi support (`backend/app/pipeline/`)
+* **Platform connectors:** Meta Graph API (Facebook: all formats; Instagram Reels) and YouTube Data API v3 (`backend/app/connectors/`)
+* **Views goal tracker:** e.g. 10,00,000 views in 30 days, with daily progress and the pace still needed (Analytics page)
 * **Dashboard:** Next.js (`frontend/`)
 
 ## Try the dashboard (demo mode)
@@ -19,7 +21,8 @@ cd frontend && npm install && npm run demo
 
 Open http://localhost:3000. On **Agent runs**, click **Start run** to watch the Strategist plan
 and each video move through Creator → Render → Review. Approve or send videos back on
-**Approvals**. **Briefs** lets you create, edit and delete channel briefs, and start a run from one. Demo mode is
+**Approvals**. **Briefs** lets you create, edit and delete channel briefs (including which post
+formats to use), and start a run from one. **Analytics** shows a sample 30-day views goal. Demo mode is
 compiled out of production builds.
 
 ## Quick start (local)

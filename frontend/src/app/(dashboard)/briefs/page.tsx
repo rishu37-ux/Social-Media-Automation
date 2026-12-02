@@ -3,7 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { api, type Brief, type BriefInput, type Platform, type SocialAccount } from "@/lib/api";
+import { api, FACEBOOK_ONLY_FORMATS, type Brief, type BriefInput, type Platform, type PostFormat, type SocialAccount } from "@/lib/api";
+import { FORMATS } from "@/lib/formats";
 import { useStudioSession } from "@/lib/session";
 
 const PLATFORM_LABEL: Record<Platform, string> = { youtube: "YouTube", instagram: "Instagram", facebook: "Facebook" };
@@ -13,8 +14,8 @@ const LANGUAGES = [
 ] as const;
 
 const EMPTY: BriefInput = {
-  niche: "", audience: "", tone: "", language: "en", videos_per_run: 5, style_guide: "",
-  banned_topics: [], account_ids: [], auto_publish: false,
+  niche: "", audience: "", tone: "", language: "en", videos_per_run: 12, style_guide: "",
+  banned_topics: [], formats: ["reel"], account_ids: [], auto_publish: false,
 };
 
 export default function BriefsPage() {
@@ -109,7 +110,9 @@ function BriefCard({ brief, accountName, canEdit, isEditing, onEdit, onDeleted }
       <dl className="mt-3 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
         {brief.audience && (<><dt className="text-neutral-500">Audience</dt><dd>{brief.audience}</dd></>)}
         {brief.tone && (<><dt className="text-neutral-500">Tone</dt><dd>{brief.tone}</dd></>)}
-        <dt className="text-neutral-500">Videos per run</dt>
+        <dt className="text-neutral-500">Formats</dt>
+        <dd>{(brief.formats ?? ["reel"]).map((f) => FORMATS.find((x) => x.value === f)?.label ?? f).join(", ")}</dd>
+        <dt className="text-neutral-500">Posts per run</dt>
         <dd>{brief.videos_per_run} · {LANGUAGES.find(([c]) => c === brief.language)?.[1] ?? brief.language}</dd>
         <dt className="text-neutral-500">Publishes to</dt>
         <dd>{brief.account_ids.map(accountName).join(", ") || "–"}</dd>
@@ -162,6 +165,7 @@ function BriefCard({ brief, accountName, canEdit, isEditing, onEdit, onDeleted }
 const toInput = (b: Brief): BriefInput => ({
   niche: b.niche, audience: b.audience ?? "", tone: b.tone ?? "", language: b.language,
   videos_per_run: b.videos_per_run, style_guide: b.style_guide ?? "", banned_topics: b.banned_topics,
+  formats: b.formats?.length ? b.formats : ["reel"],
   account_ids: b.account_ids, auto_publish: b.auto_publish,
 });
 
@@ -191,9 +195,13 @@ function BriefForm({ editing, accounts, accountsLoading, onSaved, onCancel }: {
   const leftOut = accounts ? form.account_ids.filter((id) => !usable.some((a) => a.id === id)).length : 0;
   const duplicatePlatform = chosen.find((a, i) => chosen.findIndex((b) => b.platform === a.platform) !== i);
   const parsedTopics = topics.split(",").map((t) => t.trim()).filter(Boolean);
+  const facebookOnly = form.formats.filter((f) => FACEBOOK_ONLY_FORMATS.includes(f));
+  const needsFacebook = facebookOnly.length > 0 && !chosen.some((a) => a.platform === "facebook");
   const ready =
     form.niche.trim().length >= 3 && form.audience.trim().length >= 3 && form.tone.trim().length >= 2 &&
-    chosen.length > 0 && !duplicatePlatform;
+    chosen.length > 0 && !duplicatePlatform && form.formats.length > 0 && !needsFacebook;
+  const toggleFormat = (f: PostFormat) =>
+    set("formats", form.formats.includes(f) ? form.formats.filter((x) => x !== f) : [...form.formats, f]);
 
   const save = useMutation({
     mutationFn: () => {
@@ -250,11 +258,26 @@ function BriefForm({ editing, accounts, accountsLoading, onSaved, onCancel }: {
             {LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
           </select>
         </Field>
-        <Field id="brief-count" label="Videos per run">
-          <input id="brief-count" type="number" min={1} max={10} value={form.videos_per_run}
-            onChange={(e) => set("videos_per_run", Math.min(10, Math.max(1, Number(e.target.value) || 1)))} className="input" />
+        <Field id="brief-count" label="Posts per run">
+          <input id="brief-count" type="number" min={1} max={40} value={form.videos_per_run}
+            onChange={(e) => set("videos_per_run", Math.min(40, Math.max(1, Number(e.target.value) || 1)))} className="input" />
         </Field>
       </div>
+
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1 text-sm font-medium">Formats</legend>
+        {FORMATS.map((f) => (
+          <label key={f.value} className="flex items-start gap-2 text-sm">
+            <input id={`brief-format-${f.value}`} type="checkbox" className="mt-0.5"
+              checked={form.formats.includes(f.value)} onChange={() => toggleFormat(f.value)} />
+            <span>
+              <span className="font-medium">{f.label}</span>
+              <span className="block text-xs text-neutral-500">{f.hint}</span>
+            </span>
+          </label>
+        ))}
+        {form.formats.length === 0 && <p className="text-sm text-red-700">Pick at least one format.</p>}
+      </fieldset>
 
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1 text-sm font-medium">Publish to</legend>
@@ -276,6 +299,12 @@ function BriefForm({ editing, accounts, accountsLoading, onSaved, onCancel }: {
           <p className="text-sm text-amber-800">
             {leftOut} previously selected account{leftOut > 1 ? "s" : ""} need{leftOut > 1 ? "" : "s"} reconnecting or
             no longer exist{leftOut > 1 ? "" : "s"}, so {leftOut > 1 ? "they're" : "it's"} left out.
+          </p>
+        )}
+        {needsFacebook && (
+          <p className="text-sm text-red-700">
+            {facebookOnly.map((f) => FORMATS.find((x) => x.value === f)?.label).join(", ")} publish to Facebook:
+            select a Facebook Page.
           </p>
         )}
         {duplicatePlatform && (

@@ -5,15 +5,28 @@ import type { GetToken, Workspace } from "./session";
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Platform = "youtube" | "instagram" | "facebook";
+export type PostFormat = "reel" | "video" | "photo" | "text" | "story";
+/** Every format except reels is published to Facebook only. */
+export const FACEBOOK_ONLY_FORMATS: PostFormat[] = ["video", "photo", "text", "story"];
 export type Decision = "approved" | "rejected" | "revise";
 export type ItemStatus =
   | "drafting" | "rendering" | "awaiting_approval" | "deciding" | "publishing" | "done" | "rejected" | "failed";
 
 export interface ApprovalItem {
   id: string;
+  format: PostFormat;
   idea: { working_title: string; hook: string; target_platforms: Platform[]; suggested_publish_at: string };
-  script: { title: string; description: string; hashtags: string[]; scenes: { voiceover: string }[] } | null;
-  preview_url: string;
+  /** Video scripts have description + scenes; photo/text/story posts have caption + overlay_text. */
+  script: {
+    title: string;
+    description?: string;
+    caption?: string;
+    overlay_text?: string;
+    hashtags: string[];
+    scenes?: { voiceover: string }[];
+  } | null;
+  media_type: "video" | "image" | "none";
+  preview_url: string | null;
 }
 
 export interface PublishStatus {
@@ -26,6 +39,7 @@ export interface PublishStatus {
 
 export interface RunItem {
   id: string;
+  format: PostFormat;
   title: string;
   hook: string | null;
   platforms: Platform[];
@@ -53,6 +67,7 @@ export interface Brief {
   videos_per_run: number;
   banned_topics: string[];
   style_guide: string;
+  formats: PostFormat[];
   account_ids: string[];
   auto_publish: boolean;
 }
@@ -65,6 +80,7 @@ export interface BriefInput {
   videos_per_run: number;
   style_guide: string;
   banned_topics: string[];
+  formats: PostFormat[];
   account_ids: string[];
   auto_publish: boolean;
 }
@@ -80,6 +96,34 @@ export interface DailyViews {
   day: string;
   platform: Platform;
   views: number;
+}
+
+export interface Goal {
+  id: string;
+  metric: "views";
+  target: number;
+  days: number;
+  timezone: string;
+  account: { id: string; platform: Platform; display_name: string };
+  starts_on: string;
+  ends_on: string;
+  views: number;
+  remaining: number;
+  days_elapsed: number;
+  days_left: number;
+  required_per_day: number;
+  target_per_day: number;
+  projected: number;
+  status: "not_started" | "on_track" | "behind" | "reached" | "missed";
+  daily: { day: string; views: number }[];
+}
+
+export interface GoalInput {
+  social_account_id: string;
+  target: number;
+  starts_on: string;
+  days: number;
+  timezone: string;
 }
 
 export interface ApiAuth {
@@ -141,6 +185,9 @@ const httpApi = (auth: ApiAuth) => ({
       body: JSON.stringify({ decision, notes }),
     }),
   accounts: () => request<SocialAccount[]>("/api/accounts", auth),
+  goals: () => request<Goal[]>("/api/goals", auth),
+  createGoal: (goal: GoalInput) => request<Goal>("/api/goals", auth, { method: "POST", body: JSON.stringify(goal) }),
+  deleteGoal: (id: string) => request<void>(`/api/goals/${id}`, auth, { method: "DELETE" }),
   connectUrl: (provider: "meta" | "youtube") => request<{ url: string }>(`/api/accounts/${provider}/connect`, auth),
   dailyViews: (days = 30) => request<DailyViews[]>(`/api/analytics/daily?days=${days}`, auth),
 });

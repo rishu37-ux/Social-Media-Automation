@@ -137,10 +137,22 @@ Design rules:
 
 ---
 
-## 3. Content generation pipeline (faceless vertical video)
+## 3. Content generation pipeline
 
-Target output: **1080×1920, 30 fps, H.264 high / AAC 48 kHz, 20–60 s**, which
-is valid for YouTube Shorts, Instagram Reels and Facebook Reels at once.
+Each brief picks its **post formats**; the Strategist plans a daily mix within them:
+
+| Format | Output | Platforms |
+|---|---|---|
+| reel | 1080×1920 video, 20–60 s | YouTube Shorts, Instagram Reels, Facebook Reels |
+| video | 1920×1080 video, 3–6 min, bottom subtitles | Facebook |
+| photo | 1080×1350 image: stock photo + the hook drawn on it | Facebook |
+| story | 1080×1920 image, visible 24 h | Facebook |
+| text | caption only | Facebook |
+
+Videos: **30 fps, H.264 high / AAC 48 kHz**. Images: Pexels Photos API, cover-crop,
+darkened centre band, text in Noto Sans (Noto Sans Devanagari for Hindi, shaped with
+Pillow's raqm layout). Every agent prompt includes Facebook's monetization rules
+(no engagement bait, original content only).
 
 | Stage | Primary | Fallback / notes |
 |---|---|---|
@@ -151,6 +163,7 @@ is valid for YouTube Shorts, Instagram Reels and Facebook Reels at once.
 | Music | Curated library of tracks you hold a licence for (YouTube Audio Library, Pixabay Music, or a paid library such as Epidemic Sound) tagged by mood/BPM; licence proof stored per track | Generated music only from a vendor whose terms grant commercial rights |
 | Composition | FFmpeg: scale/crop each clip to 9:16, concat, burn captions, side-chain duck music under voice, loudness-normalise to −14 LUFS | – |
 | Thumbnail | Frame grab + title overlay (Pillow) | – |
+| Photo / story image | Pexels Photos + Pillow (`pipeline/images.py`) | – |
 
 **Copyright safety:** never fetch "free" music from arbitrary sites. Every
 track and stock clip is recorded in `media_assets` with `source`,
@@ -187,8 +200,19 @@ surfaced in the dashboard from the YouTube API.
      header `file_url: <S3 presigned URL>` (or binary upload)
   3. `POST /{page-id}/video_reels upload_phase=finish&video_state=SCHEDULED&scheduled_publish_time=<unix>&description=…`
   * Native scheduling is supported here.
+* **Other Facebook formats** (`connectors/facebook.py`):
+  * long video: `POST graph-video…/{page-id}/videos` with `file_url`, `published=false` + `scheduled_publish_time`
+  * text: `POST /{page-id}/feed` with `message` (same scheduling fields)
+  * photo: `POST /{page-id}/photos` with `url` + `caption` (our scheduler)
+  * story: `POST /{page-id}/photos published=false` → `POST /{page-id}/photo_stories photo_id=…` (our scheduler; no story scheduling API)
+  * Facebook holds scheduled posts 10 min to ~1 month ahead; outside that, our scheduler publishes.
+* **Our scheduler:** posts the platform can't hold are stored on `publish_jobs` (`status=queued`,
+  `scheduled_for`, `request`). Celery beat runs `dispatch_due_posts` every minute, which claims due
+  rows with `FOR UPDATE SKIP LOCKED` and publishes each once. (Celery ETA tasks were dropped: on a
+  Redis broker a task waiting past the visibility timeout is re-delivered and could post twice.)
 * **Insights:** `GET /{ig-media-id}/insights?metric=views,reach,likes,comments,shares,saved`,
-  `GET /{video-id}/video_insights` for Pages.
+  `GET /{video-id}/video_insights` for Page videos, `GET /{post-id}/insights?metric=post_media_view`
+  (falling back to `post_impressions`) for photo and text posts. All are normalized to a `views` key.
 * **Webhooks:** subscribe to Page/IG webhooks for comments and mentions.
 
 ### YouTube
@@ -251,11 +275,14 @@ channel_briefs(id, workspace_id, brief jsonb, account_ids[], auto_publish,
                deleted_at)  -- soft delete keeps runs and analytics
 campaigns(id, brief_id, starts_on, ends_on)
 agent_runs(id, campaign_id, langgraph_thread_id, status, started_at, ...)
-content_items(id, run_id, idea jsonb, script jsonb, status, approved_by)
+content_items(id, run_id, format, idea jsonb, script jsonb, status, approved_by)
 media_assets(id, content_item_id, kind, s3_key, duration_s,
              source, license, attribution)
 publish_jobs(id, content_item_id, social_account_id, scheduled_for,
-             idempotency_key UNIQUE, remote_post_id, status, error)
+             idempotency_key UNIQUE, remote_post_id, status, error,
+             request jsonb)  -- for posts our scheduler publishes
+goals(id, workspace_id, social_account_id, metric, target, starts_on, days,
+      timezone)  -- e.g. 1,000,000 views in 30 days; progress from post_metrics
 post_metrics(time, publish_job_id, metrics jsonb)  -- Timescale hypertable
 
 Deleting a workspace cascades to everything it owns. To disconnect a social
@@ -275,7 +302,7 @@ Social-Media-Automation/
 │   ├── Dockerfile                  # python 3.12 + ffmpeg
 │   ├── pyproject.toml
 │   ├── alembic.ini
-│   ├── migrations/versions/        # 0001 schema, 0002 Timescale hypertable, 0003 brief soft delete
+│   ├── migrations/versions/        # 0001 schema, 0002 Timescale, 0003 brief soft delete, 0004 formats/scheduler/goals
 │   ├── tests/                      # render, HITL graph, auth, Postgres integration
 │   └── app/
 │       ├── main.py                 # FastAPI app factory
@@ -301,7 +328,9 @@ Social-Media-Automation/
 │       │   ├── visuals.py          # Pexels + generic text-to-video adapter
 │       │   ├── music.py            # licensed library picker
 │       │   ├── captions.py         # ASS subtitles from timings
-│       │   ├── composer.py         # FFmpeg 9:16 render
+│       │   ├── composer.py         # FFmpeg render: 9:16 reels, 16:9 long videos
+│       │   ├── images.py           # photo (4:5) and story (9:16) images
+│       │   ├── fonts.py            # Noto Sans / Noto Sans Devanagari
 │       │   └── storage.py          # S3 upload / presign
 │       ├── connectors/
 │       │   ├── base.py
@@ -319,6 +348,7 @@ Social-Media-Automation/
 │               ├── webhooks.py     # Clerk user.deleted (Svix-signed)
 │               ├── accounts.py     # OAuth connect/callback
 │               ├── briefs.py       # channel briefs: list, create, edit, delete (soft)
+│               ├── goals.py        # views goals + daily progress
 │               ├── runs.py         # runs + pipeline status, approvals, decisions
 │               └── analytics.py    # Timescale daily views
 ├── frontend/
@@ -329,6 +359,7 @@ Social-Media-Automation/
 │       ├── lib/api.ts              # typed API client (fresh token per request)
 │       ├── lib/session.ts          # Clerk token + workspace context hooks
 │       ├── lib/demo.ts             # sample data + simulated agents (`npm run demo`)
+│       ├── lib/formats.ts          # post format labels
 │       ├── components/nav.tsx
 │       └── app/
 │           ├── layout.tsx          # ClerkProvider + React Query
@@ -338,7 +369,7 @@ Social-Media-Automation/
 │               ├── briefs/page.tsx     # channel briefs: list, create, edit, delete
 │               ├── accounts/page.tsx   # connected accounts + OAuth connect
 │               ├── approvals/page.tsx  # review queue (9:16 preview, approve/revise/reject)
-│               └── analytics/page.tsx
+│               └── analytics/page.tsx  # views goal tracker + views by platform
 └── assets/music/catalog.json       # licensed track metadata
 ```
 

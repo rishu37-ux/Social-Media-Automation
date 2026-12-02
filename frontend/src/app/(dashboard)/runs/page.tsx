@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, type AgentRun, type ItemStatus, type Platform, type PublishStatus, type RunItem } from "@/lib/api";
 import { DEMO } from "@/lib/demo-flag";
+import { FORMAT_LABEL } from "@/lib/formats";
 import { useStudioSession } from "@/lib/session";
 
 const STAGES = ["Strategist", "Creator", "Render", "Review", "Publisher"] as const;
@@ -37,8 +38,8 @@ const STAGE_STYLE: Record<StageState, string> = {
 const STAGE_ICON: Record<StageState, string> = { done: "✓", active: "…", waiting: "!", failed: "✕", todo: "" };
 
 const STATUS_LABEL: Record<ItemStatus, [string, string]> = {
-  drafting: ["Writing script", "bg-blue-100 text-blue-800"],
-  rendering: ["Rendering video", "bg-blue-100 text-blue-800"],
+  drafting: ["Writing", "bg-blue-100 text-blue-800"],
+  rendering: ["Rendering", "bg-blue-100 text-blue-800"],
   awaiting_approval: ["Needs your review", "bg-amber-100 text-amber-900"],
   deciding: ["Applying decision", "bg-blue-100 text-blue-800"],
   publishing: ["Publishing", "bg-blue-100 text-blue-800"],
@@ -48,6 +49,7 @@ const STATUS_LABEL: Record<ItemStatus, [string, string]> = {
 };
 
 const PLATFORM_LABEL: Record<Platform, string> = { youtube: "YouTube", instagram: "Instagram", facebook: "Facebook" };
+
 
 const fmt = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "–";
@@ -160,6 +162,9 @@ function ItemRow({ item }: { item: RunItem }) {
     <li className="grid gap-3 px-4 py-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded border border-neutral-300 px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-neutral-600">
+            {FORMAT_LABEL[item.format ?? "reel"]}
+          </span>
           <span className="font-medium">{item.title}</span>
           <span className={`rounded-full px-2 py-0.5 text-xs ${cls}`}>{label}</span>
           {item.status === "awaiting_approval" && (

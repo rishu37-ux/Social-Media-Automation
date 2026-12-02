@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type ApprovalItem, type Decision } from "@/lib/api";
 import { DEMO } from "@/lib/demo-flag";
+import { FORMAT_LABEL } from "@/lib/formats";
 import { useStudioSession } from "@/lib/session";
 
 export default function ApprovalsPage() {
@@ -53,17 +54,13 @@ function ApprovalCard({ item, busy: pending, canEdit, onDecide }: {
   const [notes, setNotes] = useState("");
   return (
     <article className="flex flex-col gap-3 rounded-xl border bg-white p-4">
-      {item.preview_url ? (
-        <video src={item.preview_url} controls playsInline className="aspect-[9/16] w-full rounded-lg bg-black" />
-      ) : (
-        // Demo mode has no rendered file; show the hook the way the captions would.
-        <div className="flex aspect-[9/16] w-full items-center justify-center rounded-lg bg-gradient-to-b from-indigo-950 via-slate-900 to-black p-6">
-          <p className="text-center text-2xl font-extrabold uppercase leading-tight text-white [text-shadow:0_2px_6px_#000]">
-            {item.idea.hook}
-          </p>
-        </div>
-      )}
-      <h2 className="font-semibold">{item.script?.title ?? item.idea.working_title}</h2>
+      <Preview item={item} />
+      <div className="flex items-center gap-2">
+        <span className="rounded border border-neutral-300 px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-neutral-600">
+          {FORMAT_LABEL[item.format ?? "reel"]}
+        </span>
+        <h2 className="font-semibold">{item.script?.title ?? item.idea.working_title}</h2>
+      </div>
       <p className="text-sm text-neutral-600">{item.idea.hook}</p>
       <p className="text-xs text-neutral-500">
         {item.idea.target_platforms.join(" · ")} — {new Date(item.idea.suggested_publish_at).toLocaleString()}
@@ -79,5 +76,32 @@ function ApprovalCard({ item, busy: pending, canEdit, onDecide }: {
           className="ml-auto rounded-md px-3 py-1.5 text-sm text-red-600">Reject</button>
       </div>
     </article>
+  );
+}
+
+const ASPECT: Record<string, string> = { reel: "aspect-[9/16]", story: "aspect-[9/16]", photo: "aspect-[4/5]", video: "aspect-video" };
+
+/** What the post will look like: the rendered video or image, or the text post itself. */
+function Preview({ item }: { item: ApprovalItem }) {
+  const aspect = ASPECT[item.format ?? "reel"] ?? "aspect-[9/16]";
+  if (item.media_type === "none" || item.format === "text") {
+    return (
+      <div className="rounded-lg border bg-neutral-50 p-4 text-sm leading-relaxed whitespace-pre-line">
+        {item.script?.caption ?? item.idea.hook}
+      </div>
+    );
+  }
+  if (item.preview_url && item.media_type === "video")
+    return <video src={item.preview_url} controls playsInline className={`${aspect} w-full rounded-lg bg-black`} />;
+  if (item.preview_url)
+    return <img src={item.preview_url} alt={item.script?.overlay_text || item.idea.working_title}
+      className={`${aspect} w-full rounded-lg bg-black object-cover`} />;
+  // Demo mode has no rendered file; show the hook the way it would be drawn on the media.
+  return (
+    <div className={`flex ${aspect} w-full items-center justify-center rounded-lg bg-gradient-to-b from-indigo-950 via-slate-900 to-black p-6`}>
+      <p className="text-center text-2xl font-extrabold uppercase leading-tight text-white [text-shadow:0_2px_6px_#000]">
+        {item.script?.overlay_text || item.idea.hook}
+      </p>
+    </div>
   );
 }

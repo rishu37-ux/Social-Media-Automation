@@ -17,11 +17,44 @@ python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
 docker compose up --build
 ```
 
-Tests (need `ffmpeg` on PATH):
+`docker compose up` runs the `migrate` service first (Alembic, then LangGraph's
+checkpoint tables); the API and workers start once it succeeds.
+
+### Database migrations
+
+Run from `backend/` with `DATABASE_URL` set:
 
 ```bash
-cd backend && pip install -e ".[dev]"
-DATABASE_URL=postgresql+asyncpg://x:x@localhost/x CHECKPOINT_DB_URL=x TOKEN_ENCRYPTION_KEY=x pytest -q
+alembic upgrade head
+```
+
+```bash
+python -m app.db.init_checkpoints
+```
+
+After changing `app/db/models.py`, generate a migration and review it before committing:
+
+```bash
+alembic revision --autogenerate -m "describe the change"
+```
+
+`alembic check` fails if the models and migrations have drifted. Migration `0002` turns
+`post_metrics` into a TimescaleDB hypertable when the extension is installed, and is skipped
+with a warning on plain Postgres (`REQUIRE_TIMESCALE=1` makes that an error).
+
+### Tests
+
+Unit tests need `ffmpeg` on PATH:
+
+```bash
+cd backend && pip install -e ".[dev]" && pytest -q
+```
+
+Postgres integration tests (migrations, repository SQL) also run when you point them at a
+throwaway database. They reset its schema:
+
+```bash
+TEST_DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/studio_test pytest -q
 ```
 
 ## Auth (Clerk)
@@ -36,7 +69,6 @@ New users are prompted to create a workspace and become its owner.
 
 ## What still needs wiring before production
 
-* Alembic migrations for `backend/app/db/models.py`, plus `create_hypertable('post_metrics', 'time')`.
 * Fill `assets/music/catalog.json` with tracks you actually hold licences for, and upload them to S3.
 * A generative text-to-video adapter (subclass `AsyncTextToVideo` in `pipeline/visuals.py`); Pexels stock footage works out of the box.
 * Meta App Review + Business Verification; Google OAuth verification + YouTube API audit (uploads stay private until approved).

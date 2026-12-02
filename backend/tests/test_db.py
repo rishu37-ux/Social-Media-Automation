@@ -1,0 +1,161 @@
+"""Migrations + repository SQL against a real PostgreSQL (needs TEST_DATABASE_URL).
+
+The database is reset to an empty schema at the start of the module.
+"""
+import asyncio
+import os
+import subprocess
+import sys
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL not set")
+BACKEND = Path(__file__).resolve().parents[1]
+
+
+def alembic(*args: str) -> str:
+    out = subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, capture_output=True, text=True,
+                         env={**os.environ, "DATABASE_URL": os.environ["TEST_DATABASE_URL"]})
+    assert out.returncode == 0, out.stderr
+    return out.stdout + out.stderr
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def fresh_schema():
+    alembic("downgrade", "base")
+    alembic("upgrade", "head")
+    yield
+
+
+def test_round_trip_and_no_drift():
+    alembic("downgrade", "base")
+    alembic("upgrade", "head")
+    assert "No new upgrade operations detected" in alembic("check")
+
+
+def test_users_workspaces_roles():
+    from app.db import repo
+
+    uid = run(repo.get_or_create_user("user_1"))
+    assert run(repo.get_or_create_user("user_1")) == uid  # idempotent
+    ws = run(repo.create_workspace(uid, "Space Facts"))
+    assert run(repo.get_role(uid, uuid.UUID(ws["id"]))) == "owner"
+    assert run(repo.get_role(uid, uuid.uuid4())) is None
+    other = run(repo.get_or_create_user("user_2"))
+    assert run(repo.get_role(other, uuid.UUID(ws["id"]))) is None
+    assert [w["name"] for w in run(repo.list_workspaces(uid))] == ["Space Facts"]
+
+
+async def _seed():
+    """workspace -> brief -> run -> item -> publish job -> 2 metric snapshots."""
+    from app.core.security import encrypt_secret
+    from app.db import models as m
+    from app.db.session import SessionLocal
+
+    async with SessionLocal() as db:
+        ws = m.Workspace(name="Seed")
+        db.add(ws)
+        await db.flush()
+        acct = m.SocialAccount(workspace_id=ws.id, platform="youtube", external_id="UC1", display_name="Ch",
+                               encrypted_token=encrypt_secret({"refresh_token": "r"}))
+        db.add(acct)
+        await db.flush()
+        brief = m.ChannelBriefRow(workspace_id=ws.id, brief={"niche": "space"}, account_ids=[acct.id])
+        db.add(brief)
+        await db.flush()
+        ar = m.AgentRun(brief_id=brief.id)
+        db.add(ar)
+        await db.flush()
+        item = m.ContentItem(run_id=ar.id, idea={"working_title": "Black holes"},
+                             script={"title": "Black holes in 30s"}, status="awaiting_approval")
+        db.add(item)
+        await db.flush()
+        db.add(m.MediaAsset(content_item_id=item.id, kind="video", s3_key="renders/x/final.mp4"))
+        await db.commit()
+        return ws.id, acct.id, brief.id, item.id
+
+
+def test_publish_flow_metrics_and_cascade():
+    from sqlalchemy import func, select, text
+
+    from app.agents.schemas import Platform
+    from app.connectors.base import PublishResult
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    ws_id, acct_id, brief_id, item_id = run(_seed())
+    iid = str(item_id)
+
+    # account lookup through brief.account_ids (ARRAY ANY join)
+    assert run(repo.get_account_for_item(iid, Platform.YOUTUBE)).id == acct_id
+    with pytest.raises(LookupError):
+        run(repo.get_account_for_item(iid, Platform.INSTAGRAM))
+
+    # publish job upsert keyed on idempotency key
+    run(repo.record_publish_error(iid, Platform.YOUTUBE, "quota"))
+    run(repo.record_publish(iid, Platform.YOUTUBE, PublishResult(remote_id="vid1", status="scheduled")))
+    job = run(repo.get_publish_job(iid, Platform.YOUTUBE))
+    assert (job.remote_post_id, job.status, job.error) == ("vid1", "scheduled", None)
+
+    async def add_metrics():
+        now = datetime.now(UTC)
+        async with SessionLocal() as db:
+            db.add(m.PostMetric(time=now - timedelta(hours=2), publish_job_id=job.id, metrics={"views": 10}))
+            db.add(m.PostMetric(time=now, publish_job_id=job.id, metrics={"views": 25, "likes": 3}))
+            await db.commit()
+    run(add_metrics())
+
+    summary = run(repo.recent_performance_summary(str(brief_id)))
+    assert "Black holes in 30s | youtube | 25 | 3" in summary
+
+    # analytics route SQL (portable, no Timescale functions)
+    from app.api.deps import Principal
+    from app.api.routes import analytics
+    p = Principal(user_id=uuid.uuid4(), clerk_user_id="u", session_id=None, workspace_id=ws_id, role="viewer")
+    rows = run(analytics.daily(days=30, platform=None, p=p))
+    assert rows[-1]["platform"] == "youtube" and rows[-1]["views"] == 25
+
+    # approvals route query
+    from app.api.routes import runs
+    pending = run(runs.pending_approvals(p))
+    assert [x["id"] for x in pending] == [iid]
+
+    # deleting the workspace removes everything under it
+    async def delete_ws():
+        async with SessionLocal() as db:
+            await db.execute(text("DELETE FROM workspaces WHERE id = :id"), {"id": ws_id})
+            await db.commit()
+            return (await db.execute(select(func.count()).select_from(m.PostMetric))).scalar()
+    assert run(delete_ws()) == 0
+
+
+def test_oauth_account_upsert_reconnects():
+    from sqlalchemy import select
+
+    from app.api.routes.accounts import _save_accounts
+    from app.core.security import decrypt_secret
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    uid = run(repo.get_or_create_user("user_upsert"))
+    ws = run(repo.create_workspace(uid, "Upsert"))["id"]
+    acct = {"platform": "facebook", "external_id": "page1", "display_name": "Old", "token": {"access_token": "a"}}
+    run(_save_accounts(ws, [acct]))
+    run(_save_accounts(ws, [acct | {"display_name": "New", "token": {"access_token": "b"}}]))
+
+    async def load():
+        async with SessionLocal() as db:
+            return (await db.execute(select(m.SocialAccount).where(
+                m.SocialAccount.workspace_id == uuid.UUID(ws)))).scalars().all()
+    rows = run(load())
+    assert len(rows) == 1 and rows[0].display_name == "New"
+    assert decrypt_secret(rows[0].encrypted_token) == {"access_token": "b"}

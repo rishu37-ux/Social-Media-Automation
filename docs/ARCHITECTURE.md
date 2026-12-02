@@ -256,8 +256,10 @@ media_assets(id, content_item_id, kind, s3_key, duration_s,
              source, license, attribution)
 publish_jobs(id, content_item_id, social_account_id, scheduled_for,
              idempotency_key UNIQUE, remote_post_id, status, error)
-post_metrics(time, publish_job_id, views, likes, comments, shares,
-             watch_time_s, ...)   -- Timescale hypertable
+post_metrics(time, publish_job_id, metrics jsonb)  -- Timescale hypertable
+
+Deleting a workspace cascades to everything it owns. To disconnect a social
+account but keep its analytics, set social_accounts.status rather than deleting.
 ```
 
 ---
@@ -272,7 +274,9 @@ Social-Media-Automation/
 ├── backend/
 │   ├── Dockerfile                  # python 3.12 + ffmpeg
 │   ├── pyproject.toml
-│   ├── tests/                      # composer render test, HITL graph test
+│   ├── alembic.ini
+│   ├── migrations/versions/        # 0001 schema, 0002 Timescale hypertable
+│   ├── tests/                      # render, HITL graph, auth, Postgres integration
 │   └── app/
 │       ├── main.py                 # FastAPI app factory
 │       ├── core/
@@ -282,7 +286,8 @@ Social-Media-Automation/
 │       ├── db/
 │       │   ├── session.py
 │       │   ├── models.py           # SQLAlchemy models
-│       │   └── repo.py             # data access used by agents/workers
+│       │   ├── repo.py             # data access used by agents/workers
+│       │   └── init_checkpoints.py # LangGraph checkpoint tables
 │       ├── agents/
 │       │   ├── schemas.py          # ContentPlan, VideoScript, PublishPlan...
 │       │   ├── state.py            # LangGraph state

@@ -1,17 +1,30 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, MetaData, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 class Base(DeclarativeBase):
+    # Deterministic constraint names so Alembic migrations stay stable.
+    metadata = MetaData(naming_convention={
+        "ix": "ix_%(column_0_label)s",
+        "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+        "ck": "ck_%(table_name)s_%(constraint_name)s",
+        "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+        "pk": "pk_%(table_name)s",
+    })
     type_annotation_map = {dict: JSONB}
 
 
 def _id() -> Mapped[uuid.UUID]:
-    return mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    return mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4,
+                         server_default=text("gen_random_uuid()"))
+
+
+def _fk(target: str, ondelete: str = "CASCADE", **kw) -> Mapped:
+    return mapped_column(ForeignKey(target, ondelete=ondelete), **kw)
 
 
 class Workspace(Base):
@@ -32,36 +45,36 @@ class Membership(Base):
     __tablename__ = "memberships"
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True)
-    role: Mapped[str] = mapped_column(String(10), default="viewer")  # owner | editor | viewer
+    role: Mapped[str] = mapped_column(String(10), default="viewer", server_default="viewer")  # owner | editor | viewer
 
 
 class SocialAccount(Base):
     __tablename__ = "social_accounts"
     __table_args__ = (UniqueConstraint("workspace_id", "platform", "external_id"),)
     id: Mapped[uuid.UUID] = _id()
-    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    workspace_id: Mapped[uuid.UUID] = _fk("workspaces.id", index=True)
     platform: Mapped[str] = mapped_column(String(20))
     external_id: Mapped[str] = mapped_column(String(100))
     display_name: Mapped[str] = mapped_column(String(200))
     encrypted_token: Mapped[str] = mapped_column(Text)  # AES-GCM, see core/security.py
     token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    status: Mapped[str] = mapped_column(String(20), default="active")  # active | reauth_required
+    status: Mapped[str] = mapped_column(String(20), default="active", server_default="active")  # active | reauth_required
 
 
 class ChannelBriefRow(Base):
     __tablename__ = "channel_briefs"
     id: Mapped[uuid.UUID] = _id()
-    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    workspace_id: Mapped[uuid.UUID] = _fk("workspaces.id", index=True)
     brief: Mapped[dict]  # ChannelBrief JSON
     account_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(UUID(as_uuid=True)))
-    auto_publish: Mapped[bool] = mapped_column(Boolean, default=False)
+    auto_publish: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class AgentRun(Base):
     __tablename__ = "agent_runs"
     id: Mapped[uuid.UUID] = _id()
-    brief_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("channel_briefs.id"), index=True)
-    status: Mapped[str] = mapped_column(String(30), default="planning")
+    brief_id: Mapped[uuid.UUID] = _fk("channel_briefs.id", index=True)
+    status: Mapped[str] = mapped_column(String(30), default="planning", server_default="planning")
     plan: Mapped[dict | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -69,19 +82,20 @@ class AgentRun(Base):
 class ContentItem(Base):
     """LangGraph thread_id for the item graph == str(ContentItem.id)."""
     __tablename__ = "content_items"
+    __table_args__ = (Index("ix_content_items_status", "status"),)  # approval queue
     id: Mapped[uuid.UUID] = _id()
-    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_runs.id"), index=True)
+    run_id: Mapped[uuid.UUID] = _fk("agent_runs.id", index=True)
     idea: Mapped[dict]
     script: Mapped[dict | None]
-    status: Mapped[str] = mapped_column(String(30), default="drafting")
+    status: Mapped[str] = mapped_column(String(30), default="drafting", server_default="drafting")
     # drafting | rendering | awaiting_approval | approved | rejected | publishing | done | failed
-    approved_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    approved_by: Mapped[uuid.UUID | None] = _fk("users.id", ondelete="SET NULL")
 
 
 class MediaAsset(Base):
     __tablename__ = "media_assets"
     id: Mapped[uuid.UUID] = _id()
-    content_item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("content_items.id"), index=True)
+    content_item_id: Mapped[uuid.UUID] = _fk("content_items.id", index=True)
     kind: Mapped[str] = mapped_column(String(20))  # video | thumbnail | voice | music | broll
     s3_key: Mapped[str] = mapped_column(String(500))
     duration_s: Mapped[float | None] = mapped_column(Float)
@@ -93,20 +107,24 @@ class MediaAsset(Base):
 class PublishJob(Base):
     __tablename__ = "publish_jobs"
     id: Mapped[uuid.UUID] = _id()
-    content_item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("content_items.id"), index=True)
-    social_account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("social_accounts.id"))
+    content_item_id: Mapped[uuid.UUID] = _fk("content_items.id", index=True)
+    # Deleting an account row purges its publish history; to disconnect an
+    # account while keeping analytics, set SocialAccount.status instead.
+    social_account_id: Mapped[uuid.UUID] = _fk("social_accounts.id", index=True)
     platform: Mapped[str] = mapped_column(String(20))
     idempotency_key: Mapped[str] = mapped_column(String(200), unique=True)
     scheduled_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     remote_post_id: Mapped[str | None] = mapped_column(String(100))
     permalink: Mapped[str | None] = mapped_column(String(500))
-    status: Mapped[str] = mapped_column(String(20), default="pending")
+    status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
     error: Mapped[str | None] = mapped_column(Text)
 
 
 class PostMetric(Base):
-    """TimescaleDB hypertable: SELECT create_hypertable('post_metrics', 'time');"""
+    """TimescaleDB hypertable (migration 0002) when the extension is available."""
     __tablename__ = "post_metrics"
+    # latest-snapshot-per-post lookups (DISTINCT ON publish_job_id ORDER BY time DESC)
+    __table_args__ = (Index("ix_post_metrics_job_time", "publish_job_id", text("time DESC")),)
     time: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
-    publish_job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("publish_jobs.id"), primary_key=True)
-    metrics: Mapped[dict] = mapped_column(JSON)  # views, likes, comments, shares, watch_time...
+    publish_job_id: Mapped[uuid.UUID] = _fk("publish_jobs.id", primary_key=True)
+    metrics: Mapped[dict]  # views, likes, comments, shares, watch_time...

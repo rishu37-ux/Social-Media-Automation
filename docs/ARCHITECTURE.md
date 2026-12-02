@@ -1,0 +1,336 @@
+# Architecture: Autonomous Social Media Studio
+
+A dashboard where one operator connects Facebook Pages, Instagram professional
+accounts and YouTube channels, defines a **channel brief** (niche, tone,
+cadence), and lets a team of AI agents plan, produce and publish faceless
+vertical videos. A human approval step sits between creation and publishing by
+default and can be turned off per channel.
+
+---
+
+## 1. System diagram
+
+```mermaid
+flowchart LR
+    subgraph Client["Frontend - Next.js 15 (App Router)"]
+        UI[Dashboard<br/>accounts · calendar · approvals · analytics]
+    end
+
+    subgraph API["Backend API - FastAPI"]
+        REST[REST + SSE endpoints]
+        OAUTH[OAuth callbacks<br/>Meta · Google]
+        AUTHZ[Auth / RBAC]
+    end
+
+    subgraph Orchestration["Agent orchestration - LangGraph"]
+        STRAT[Strategist agent<br/>content plan]
+        CREATE[Creator agent<br/>script · scenes · visual prompts · SEO]
+        REVIEW{{Human approval<br/>interrupt}}
+        PUB[Publisher agent<br/>platform formatting + scheduling]
+        CKPT[(Postgres checkpointer)]
+    end
+
+    subgraph Media["Media pipeline - Celery workers"]
+        TTS[Voiceover TTS<br/>ElevenLabs / Piper fallback]
+        VID[Visuals<br/>text-to-video provider or<br/>Pexels stock footage]
+        MUS[Music picker<br/>licensed royalty-free library]
+        CAP[Word-level captions]
+        FF[FFmpeg composer<br/>1080x1920 · 9:16]
+    end
+
+    subgraph Data["Data layer"]
+        PG[(PostgreSQL 16<br/>+ TimescaleDB for metrics)]
+        RD[(Redis<br/>broker · cache · rate limits)]
+        S3[(S3 / R2 object storage<br/>media assets)]
+        KMS[KMS / Vault<br/>token encryption keys]
+    end
+
+    subgraph External["External APIs"]
+        CLAUDE[Claude API]
+        META[Meta Graph API<br/>FB Page Reels · IG Reels]
+        YT[YouTube Data API v3<br/>+ Analytics API]
+    end
+
+    UI <--> REST
+    UI --> OAUTH
+    REST --> AUTHZ
+    REST --> STRAT
+    STRAT --> CREATE --> REVIEW --> PUB
+    STRAT & CREATE & PUB <--> CKPT
+    STRAT & CREATE & PUB --> CLAUDE
+    CREATE -- enqueue render --> RD
+    RD --> TTS & VID & MUS
+    TTS --> CAP --> FF
+    VID --> FF
+    MUS --> FF
+    FF --> S3
+    PUB --> META
+    PUB --> YT
+    OAUTH --> KMS
+    OAUTH --> PG
+    REST <--> PG
+    BEAT[Celery beat<br/>scheduler + metrics sync] --> PUB
+    BEAT --> META & YT
+    META & YT -- insights --> PG
+    S3 -. presigned URL .-> META
+```
+
+### Request lifecycle (one video)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as Operator
+    participant API as FastAPI
+    participant G as LangGraph run
+    participant W as Render worker
+    participant S3
+    participant P as Platforms
+
+    U->>API: POST /campaigns/{id}/runs
+    API->>G: start thread (channel brief + analytics summary)
+    G->>G: Strategist -> ContentPlan (N ideas)
+    G->>G: Creator -> VideoScript per idea
+    G->>W: render job (script)
+    W->>W: TTS -> captions -> visuals -> music -> ffmpeg
+    W->>S3: final.mp4 + thumbnail
+    W-->>G: resume with asset URLs
+    G-->>U: interrupt(): approval card in dashboard
+    U->>API: approve / edit / reject
+    API->>G: Command(resume=decision)
+    G->>P: Publisher: upload + schedule per platform
+    P-->>API: post IDs, status
+    Note over API,P: Celery beat pulls insights every few hours,<br/>fed back to the Strategist on the next run
+```
+
+---
+
+## 2. Multi-agent orchestration (LangGraph)
+
+**Why LangGraph over CrewAI:** this workflow is a mostly-deterministic pipeline
+with one human checkpoint, retries, and long waits (rendering, scheduled
+publishes). LangGraph gives an explicit state machine, durable Postgres
+checkpoints (a run survives worker restarts), and first-class `interrupt()` for
+human-in-the-loop. CrewAI's role/goal abstraction is nicer for open-ended
+collaboration but harder to make durable and auditable.
+
+| Agent | Input | Output (validated Pydantic schema) | Model / effort |
+|---|---|---|---|
+| **Strategist** | Channel brief, last 30 days of per-post metrics, recent topics (dedupe) | `ContentPlan` – ideas with hook, angle, target platforms, publish slot | `claude-opus-5-5`, effort `high` |
+| **Creator** | One `ContentIdea` | `VideoScript` – voiceover text, 5–10 scenes each with on-screen text + visual prompt + stock-search keywords, title, description, hashtags, music mood | `claude-opus-5-5`, effort `medium` |
+| **Publisher** | Approved script + rendered asset | Per-platform `PublishJob`s (caption length rules, hashtags, YouTube category/tags, schedule time) then calls connectors | `claude-opus-5-5`, effort `low` for formatting; the upload itself is plain code |
+
+Design rules:
+
+* **LLM decides content, code does side effects.** Agents emit structured
+  output; deterministic code calls TTS, FFmpeg and the platform APIs. No agent
+  gets free-form tool access to a publish endpoint.
+* **Structured outputs** (`client.beta.messages.parse` with Pydantic) so every
+  hand-off between agents is schema-validated.
+* **Refusal handling:** server-side fallbacks (`fallbacks="default"`) are
+  enabled and `stop_reason == "refusal"` is checked before use.
+* **Prompt caching:** the channel brief + style guide is a stable system prompt
+  with a cache breakpoint, so a batch of 10 scripts pays for it once.
+* **Idempotency:** each publish job has a unique key; the Publisher skips a
+  platform that already has a remote post ID, so graph retries never
+  double-post.
+
+---
+
+## 3. Content generation pipeline (faceless vertical video)
+
+Target output: **1080×1920, 30 fps, H.264 high / AAC 48 kHz, 20–60 s**, which
+is valid for YouTube Shorts, Instagram Reels and Facebook Reels at once.
+
+| Stage | Primary | Fallback / notes |
+|---|---|---|
+| Script | Creator agent | – |
+| Voiceover | ElevenLabs TTS (`/v1/text-to-speech/{voice_id}/with-timestamps` gives character timings for captions) | Piper (local, free, offline); OpenAI/Google TTS behind the same `TTSProvider` interface |
+| Captions | Timings from TTS → word groups of 2–3 → ASS subtitle file, burned in | `faster-whisper` forced alignment when the TTS has no timestamps |
+| Visuals | `VisualProvider` interface. **Stock:** Pexels Videos API (`orientation=portrait`, free commercial use). **Generative:** any text-to-video vendor (Google Veo, Runway, Luma, Kling) via an async submit/poll adapter | Ken-Burns pan over a generated still image when both fail |
+| Music | Curated library of tracks you hold a licence for (YouTube Audio Library, Pixabay Music, or a paid library such as Epidemic Sound) tagged by mood/BPM; licence proof stored per track | Generated music only from a vendor whose terms grant commercial rights |
+| Composition | FFmpeg: scale/crop each clip to 9:16, concat, burn captions, side-chain duck music under voice, loudness-normalise to −14 LUFS | – |
+| Thumbnail | Frame grab + title overlay (Pillow) | – |
+
+**Copyright safety:** never fetch "free" music from arbitrary sites. Every
+track and stock clip is recorded in `media_assets` with `source`,
+`license`, and `attribution`, and the attribution string is appended to the
+description automatically when the licence requires it. Content ID claims are
+surfaced in the dashboard from the YouTube API.
+
+---
+
+## 4. Platform integration (official APIs only)
+
+### Meta (Facebook Pages + Instagram)
+
+* **App setup:** Meta developer app, type *Business*, product *Facebook Login
+  for Business*. Requires **App Review** + Business Verification before use
+  with accounts you don't own.
+* **Permissions:** `pages_show_list`, `pages_read_engagement`,
+  `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`,
+  `instagram_manage_insights`, `read_insights`, `business_management`.
+* **Auth flow:** OAuth dialog → short-lived user token →
+  `GET /oauth/access_token?grant_type=fb_exchange_token` (long-lived, ~60 days)
+  → `GET /me/accounts` returns **Page access tokens** (derived from a
+  long-lived user token, these don't expire) and each Page's linked
+  `instagram_business_account.id`.
+* **Instagram Reels publish (3 steps):**
+  1. `POST /{ig-user-id}/media` `media_type=REELS&video_url=<public HTTPS URL>&caption=…&share_to_feed=true` → container id
+  2. poll `GET /{container-id}?fields=status_code` until `FINISHED`
+  3. `POST /{ig-user-id}/media_publish?creation_id=<container-id>`
+  * No native scheduling → our scheduler fires at the slot. Respect the
+    rolling-24 h publish cap (`GET /{ig-user-id}/content_publishing_limit`).
+* **Facebook Page Reels publish:**
+  1. `POST /{page-id}/video_reels upload_phase=start` → `video_id`, `upload_url`
+  2. `POST https://rupload.facebook.com/video-upload/{ver}/{video_id}` with
+     header `file_url: <S3 presigned URL>` (or binary upload)
+  3. `POST /{page-id}/video_reels upload_phase=finish&video_state=SCHEDULED&scheduled_publish_time=<unix>&description=…`
+  * Native scheduling is supported here.
+* **Insights:** `GET /{ig-media-id}/insights?metric=views,reach,likes,comments,shares,saved`,
+  `GET /{video-id}/video_insights` for Pages.
+* **Webhooks:** subscribe to Page/IG webhooks for comments and mentions.
+
+### YouTube
+
+* **Google Cloud project** with *YouTube Data API v3* and *YouTube Analytics
+  API* enabled; OAuth consent screen must be verified for the sensitive
+  scopes, and uploads from unverified API projects are locked private until an
+  **API audit** is passed.
+* **Scopes:** `youtube.upload`, `youtube.readonly`, `yt-analytics.readonly`.
+* **Auth flow:** OAuth 2.0 web flow with `access_type=offline&prompt=consent`
+  to get a refresh token; store refresh token encrypted.
+* **Upload:** `videos.insert` (resumable upload) with
+  `snippet{title, description, tags, categoryId}` and
+  `status{privacyStatus:"private", publishAt:<RFC3339>, selfDeclaredMadeForKids, containsSyntheticMedia}`.
+  Setting `privacyStatus=private` + `publishAt` is how YouTube does native
+  scheduling. A vertical video ≤ 3 minutes is classified as a Short
+  automatically; `#Shorts` in title/description is optional.
+* **Quota:** default 10,000 units/day per project; `videos.insert` costs 1,600
+  → ~6 uploads/day until a quota increase is approved. The Publisher tracks
+  quota in Redis and defers jobs when exhausted.
+* **Analytics:** `youtubeAnalytics.reports.query` with
+  `dimensions=video&metrics=views,estimatedMinutesWatched,averageViewPercentage,likes,subscribersGained`.
+* **AI disclosure:** set `status.containsSyntheticMedia=true` for realistic
+  AI-generated visuals (YouTube policy); Meta labels AI content via its own
+  "AI info" flow.
+
+---
+
+## 5. Tech stack
+
+| Layer | Choice | Why |
+|---|---|---|
+| Frontend | **Next.js 15** (App Router, TypeScript), Tailwind + shadcn/ui, TanStack Query, FullCalendar for the content calendar, Recharts for analytics | SSR dashboard, typed API client generated from FastAPI's OpenAPI |
+| Auth (users) | Auth.js (or Clerk) issuing JWT; FastAPI verifies; RBAC: owner / editor / viewer per workspace | – |
+| Backend API | **FastAPI** (Python 3.12), Pydantic v2, SQLAlchemy 2 async, Alembic | Same language as the agent + media stack |
+| Orchestration | **LangGraph** + `AsyncPostgresSaver` checkpointer | Durable, resumable runs with HITL |
+| LLM | **Claude API** via the official `anthropic` Python SDK | Structured outputs, prompt caching |
+| Jobs | **Celery** + Redis broker, Celery beat for schedules and metric syncs; separate queues `render` (CPU/FFmpeg), `publish`, `sync` | Rendering isolated and horizontally scaled |
+| Database | **PostgreSQL 16** + **TimescaleDB** hypertable for `post_metrics` | Relational core + time-series analytics in one engine |
+| Object storage | S3 or Cloudflare R2, private bucket, presigned GET URLs (Meta pulls the video from them), lifecycle rule to archive raw clips after 30 days | – |
+| Secrets | OAuth tokens encrypted at rest (AES-GCM envelope encryption, data key from AWS KMS / Vault); API keys in a secrets manager, never in the DB | – |
+| Observability | OpenTelemetry → Grafana/Tempo, Sentry, LangSmith (or Langfuse) for agent traces | – |
+| Deploy | Docker images; ECS Fargate or Kubernetes; workers with FFmpeg on autoscaled spot instances | – |
+
+Security checklist: least-privilege OAuth scopes; per-workspace row-level
+isolation; signed webhook verification (`X-Hub-Signature-256` for Meta);
+CSRF `state` parameter on every OAuth flow; rate-limit API; audit log of every
+publish with the approving user.
+
+---
+
+## 6. Data model (core tables)
+
+```
+workspaces(id, name)
+users(id, email, ...) / memberships(user_id, workspace_id, role)
+social_accounts(id, workspace_id, platform, external_id, display_name,
+                encrypted_token, token_expires_at, scopes, status)
+channel_briefs(id, workspace_id, niche, audience, tone, cadence_per_week,
+               platforms[], auto_publish bool, voice_id, style_guide)
+campaigns(id, brief_id, starts_on, ends_on)
+agent_runs(id, campaign_id, langgraph_thread_id, status, started_at, ...)
+content_items(id, run_id, idea jsonb, script jsonb, status, approved_by)
+media_assets(id, content_item_id, kind, s3_key, duration_s,
+             source, license, attribution)
+publish_jobs(id, content_item_id, social_account_id, scheduled_for,
+             idempotency_key UNIQUE, remote_post_id, status, error)
+post_metrics(time, publish_job_id, views, likes, comments, shares,
+             watch_time_s, ...)   -- Timescale hypertable
+```
+
+---
+
+## 7. Directory structure
+
+```
+Social-Media-Automation/
+├── docs/ARCHITECTURE.md
+├── docker-compose.yml              # timescale/postgres, redis, api, celery workers, beat
+├── .env.example
+├── backend/
+│   ├── Dockerfile                  # python 3.12 + ffmpeg
+│   ├── pyproject.toml
+│   ├── tests/                      # composer render test, HITL graph test
+│   └── app/
+│       ├── main.py                 # FastAPI app factory
+│       ├── core/
+│       │   ├── config.py           # pydantic-settings
+│       │   ├── security.py         # token encryption (AES-GCM)
+│       │   └── llm.py              # Claude client + structured-output helper
+│       ├── db/
+│       │   ├── session.py
+│       │   ├── models.py           # SQLAlchemy models
+│       │   └── repo.py             # data access used by agents/workers
+│       ├── agents/
+│       │   ├── schemas.py          # ContentPlan, VideoScript, PublishPlan...
+│       │   ├── state.py            # LangGraph state
+│       │   ├── prompts.py
+│       │   ├── strategist.py
+│       │   ├── creator.py
+│       │   ├── publisher.py
+│       │   └── graph.py            # StateGraph wiring + HITL interrupt
+│       ├── pipeline/
+│       │   ├── tts.py              # ElevenLabs / Piper
+│       │   ├── visuals.py          # Pexels + generic text-to-video adapter
+│       │   ├── music.py            # licensed library picker
+│       │   ├── captions.py         # ASS subtitles from timings
+│       │   ├── composer.py         # FFmpeg 9:16 render
+│       │   └── storage.py          # S3 upload / presign
+│       ├── connectors/
+│       │   ├── base.py
+│       │   ├── meta_oauth.py
+│       │   ├── instagram.py
+│       │   ├── facebook.py
+│       │   └── youtube.py
+│       ├── workers/
+│       │   ├── celery_app.py
+│       │   └── tasks.py            # render, publish, metrics sync
+│       └── api/
+│           ├── deps.py             # auth principal, RBAC, redis
+│           └── routes/
+│               ├── accounts.py     # OAuth connect/callback
+│               ├── runs.py         # start run, approvals, decisions
+│               └── analytics.py    # Timescale daily views
+├── frontend/
+│   ├── package.json
+│   └── src/
+│       ├── lib/api.ts              # typed API client
+│       ├── lib/session.ts          # plug in Auth.js / Clerk
+│       └── app/(dashboard)/
+│           ├── accounts/page.tsx   # OAuth connect buttons
+│           ├── approvals/page.tsx  # review queue (9:16 preview, approve/revise/reject)
+│           └── analytics/page.tsx
+└── assets/music/catalog.json       # licensed track metadata
+```
+
+---
+
+## 8. Rollout order
+
+1. OAuth + account connection for one platform (YouTube is quickest: no app review to start testing).
+2. Creator + render pipeline producing an MP4 you download manually.
+3. Approval queue + Publisher to YouTube (private) → then IG/FB after Meta App Review.
+4. Strategist with analytics feedback loop.
+5. Auto-publish toggle, per-channel quotas, alerting.

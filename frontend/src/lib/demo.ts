@@ -14,6 +14,7 @@ import type {
   Platform,
   PostFormat,
   PublishStatus,
+  RulesReport,
   RunItem,
   SocialAccount,
   StudioApi,
@@ -36,6 +37,7 @@ interface DemoItem {
   /** Photo/story: text drawn on the image. Text posts: the post itself (in caption). */
   overlay?: string;
   caption?: string;
+  compliance?: RulesReport;
   platforms: Platform[];
   publishAt: number;
   /** [time, status] pairs; the current status is the last one whose time has passed. */
@@ -91,6 +93,16 @@ const STRATEGY =
   "Retire list videos (38% AVP). Post at 15:00 and 19:00 UTC, when most of the audience is active.";
 
 const FB: Platform[] = ["facebook"];
+const CLEAN: RulesReport = { ok: true, issues: [] };
+const BAIT: RulesReport = {
+  ok: false,
+  issues: [{
+    code: "engagement_bait_comment", severity: "block",
+    message: "Engagement bait (comment baiting): Facebook reduces reach and blocks monetization for posts that ask " +
+      "people to comment a set word, number or emoji. Ask a genuine question instead.",
+    excerpt: "Comment YES if",
+  }],
+};
 
 function seedRuns(): DemoRun[] {
   t0 = Date.now();
@@ -114,7 +126,8 @@ function seedRuns(): DemoRun[] {
           "choose, and what's the first thing you'd look at?",
       }),
     item("story", IDEAS[1], FB, t0 + 4 * HOUR, "awaiting_approval", [], { overlay: "शनि पानी पर तैर सकता है" }),
-    item("reel", IDEAS[2], ALL, t0 + 1 * DAY, "awaiting_approval"),
+    item("reel", [IDEAS[2][0], "Comment YES if you knew NASA turned a black hole into sound!"], ALL, t0 + 1 * DAY,
+      "awaiting_approval", [], { compliance: BAIT }),
     item("reel", IDEAS[4], ALL, t0 - 2 * HOUR, "failed", [job("youtube", "published", t0 - 2 * HOUR),
       job("facebook", "published", t0 - 2 * HOUR),
       job("instagram", "error", t0 - 2 * HOUR, "Instagram API error 429: content_publishing_limit reached")]),
@@ -230,6 +243,7 @@ function toRunItem(item: DemoItem, now: number): RunItem {
   const visiblePublish = item.publishFrom === undefined || item.publishFrom <= now ? item.publish : [];
   return {
     id: item.id, format: item.format, title: item.title, hook: item.hook, platforms: item.platforms,
+    compliance: item.compliance ?? CLEAN,
     publish_at: new Date(item.publishAt).toISOString(), status: statusOf(item, now), publish: visiblePublish,
   };
 }
@@ -357,6 +371,7 @@ export const demoApi: StudioApi = {
               : { title: i.title, caption: i.caption ?? i.hook, overlay_text: i.overlay ?? "", hashtags: ["#space"] },
             media_type: i.format === "text" ? "none" : i.format === "photo" || i.format === "story" ? "image" : "video",
             preview_url: null,
+            compliance: i.compliance ?? CLEAN,
           });
     return wait(pending);
   },
@@ -364,6 +379,15 @@ export const demoApi: StudioApi = {
   decide: (id: string, decision: Decision) => {
     const item = findItem(id);
     const now = Date.now();
+    const blocking = item.compliance?.issues.filter((i) => i.severity === "block") ?? [];
+    if (decision === "approved" && blocking.length)  // same refusal as the API (409)
+      return Promise.reject(new Error("Can't approve: the rules check found problems that would hurt monetization. " +
+        "Request changes or reject. " + blocking.map((i) => i.message).join(" ")));
+    if (decision === "revise") {
+      // the Creator's rewrite drops the bait; the demo shows the redraft passing the check
+      item.compliance = CLEAN;
+      if (item.hook.startsWith("Comment YES")) item.hook = "NASA turned pressure waves from Perseus into sound.";
+    }
     if (decision === "approved") {
       item.timeline.push([now, "publishing"], [now + 5 * SEC, "done"]);
       item.publishFrom = now + 5 * SEC;

@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, type ApprovalItem, type Decision } from "@/lib/api";
+import { api, type ApprovalItem, type Decision, type Platform, type RulesReport } from "@/lib/api";
 import { DEMO } from "@/lib/demo-flag";
 import { FORMAT_LABEL } from "@/lib/formats";
 import { useStudioSession } from "@/lib/session";
@@ -28,10 +28,16 @@ export default function ApprovalsPage() {
       <div>
         <h1 className="text-xl font-semibold">Approvals</h1>
         <p className="text-sm text-neutral-500">
-          Rendered videos wait here before the Publisher schedules them. Request changes to send a video back to the
-          Creator with your notes.
+          Posts wait here before the Publisher schedules them. Every post is checked against Facebook's monetization
+          rules first; posts with problems can't be approved until they're fixed. Request changes to send a post back
+          to the Creator with your notes.
         </p>
       </div>
+      {decide.error && (
+        <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
+          {(decide.error as Error).message}
+        </p>
+      )}
       {!data?.length && (
         <p className="rounded-lg border border-dashed p-8 text-center text-sm text-neutral-500">
           Nothing waiting for review.
@@ -47,11 +53,16 @@ export default function ApprovalsPage() {
   );
 }
 
+const PLATFORM_LABEL: Record<Platform, string> = { youtube: "YouTube", instagram: "Instagram", facebook: "Facebook" };
+
 function ApprovalCard({ item, busy: pending, canEdit, onDecide }: {
   item: ApprovalItem; busy: boolean; canEdit: boolean; onDecide: (d: Decision, notes?: string) => void;
 }) {
   const busy = pending || !canEdit;
   const [notes, setNotes] = useState("");
+  const blocking = item.compliance?.issues.filter((i) => i.severity === "block") ?? [];
+  // With blocking issues, "Request changes" can go without notes: the problems become the notes.
+  const revisionNotes = notes.trim() || blocking.map((i) => i.message).join("\n");
   return (
     <article className="flex flex-col gap-3 rounded-xl border bg-white p-4">
       <Preview item={item} />
@@ -63,19 +74,70 @@ function ApprovalCard({ item, busy: pending, canEdit, onDecide }: {
       </div>
       <p className="text-sm text-neutral-600">{item.idea.hook}</p>
       <p className="text-xs text-neutral-500">
-        {item.idea.target_platforms.join(" · ")} — {new Date(item.idea.suggested_publish_at).toLocaleString()}
+        {item.idea.target_platforms.map((p) => PLATFORM_LABEL[p]).join(" · ")} · slot{" "}
+        {new Date(item.idea.suggested_publish_at).toLocaleString(undefined, {
+          weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+        })}
       </p>
-      <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Revision notes (optional)"
-        className="rounded-md border bg-white p-2 text-sm" rows={2} />
-      <div className="flex gap-2">
-        <button disabled={busy} onClick={() => onDecide("approved")}
-          className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm text-white">Approve & schedule</button>
-        <button disabled={busy || !notes} onClick={() => onDecide("revise", notes)}
-          className="rounded-md border px-3 py-1.5 text-sm">Request changes</button>
+      <RulesPanel report={item.compliance} />
+      <textarea value={notes} onChange={(e) => setNotes(e.target.value)}
+        placeholder={blocking.length ? "Notes for the Creator (optional: the problems above are sent anyway)" : "Revision notes (optional)"}
+        className="rounded-md border bg-white p-2 text-sm" rows={2} aria-label="Revision notes" />
+      <div className="flex flex-wrap gap-2">
+        <button disabled={busy || blocking.length > 0} onClick={() => onDecide("approved")}
+          title={blocking.length ? "Fix the problems above first" : undefined}
+          className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm text-white disabled:cursor-not-allowed disabled:opacity-40">
+          Approve & schedule
+        </button>
+        <button disabled={busy || !revisionNotes} onClick={() => onDecide("revise", revisionNotes)}
+          className={`rounded-md border px-3 py-1.5 text-sm disabled:opacity-50 ${blocking.length ? "border-neutral-900 font-medium" : ""}`}>
+          {blocking.length ? "Send back to fix" : "Request changes"}
+        </button>
         <button disabled={busy} onClick={() => onDecide("rejected")}
           className="ml-auto rounded-md px-3 py-1.5 text-sm text-red-600">Reject</button>
       </div>
     </article>
+  );
+}
+
+/** Rules-check result: blocking problems (red), warnings (amber), or a pass. */
+function RulesPanel({ report }: { report: RulesReport | null }) {
+  if (!report) return null;
+  const block = report.issues.filter((i) => i.severity === "block");
+  const warn = report.issues.filter((i) => i.severity === "warn");
+  if (!block.length && !warn.length)
+    return <p className="text-xs font-medium text-emerald-800">✓ Rules check passed</p>;
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      {block.length > 0 && (
+        <div className="rounded-md border border-red-200 bg-red-50 p-2.5" role="alert">
+          <p className="font-medium text-red-900">
+            ✕ {block.length === 1 ? "1 problem" : `${block.length} problems`} to fix before approving
+          </p>
+          <ul className="mt-1 flex flex-col gap-1 text-red-900">
+            {block.map((i) => (
+              <li key={i.code}>
+                {i.message}
+                {i.excerpt && <span className="mt-0.5 block text-xs text-red-800">Found: “{i.excerpt}”</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {warn.length > 0 && (
+        <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5">
+          <p className="font-medium text-amber-900">! {warn.length === 1 ? "1 warning" : `${warn.length} warnings`}</p>
+          <ul className="mt-1 flex flex-col gap-1 text-amber-900">
+            {warn.map((i) => (
+              <li key={i.code}>
+                {i.message}
+                {i.excerpt && <span className="mt-0.5 block text-xs text-amber-800">Found: “{i.excerpt}”</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -12,6 +12,19 @@ export type Decision = "approved" | "rejected" | "revise";
 export type ItemStatus =
   | "drafting" | "rendering" | "awaiting_approval" | "deciding" | "publishing" | "done" | "rejected" | "failed";
 
+export interface RulesIssue {
+  code: string;
+  severity: "block" | "warn";
+  message: string;
+  excerpt: string;
+}
+
+/** Result of the automatic pre-publish rules check (backend/app/compliance). */
+export interface RulesReport {
+  ok: boolean;
+  issues: RulesIssue[];
+}
+
 export interface ApprovalItem {
   id: string;
   format: PostFormat;
@@ -27,6 +40,7 @@ export interface ApprovalItem {
   } | null;
   media_type: "video" | "image" | "none";
   preview_url: string | null;
+  compliance: RulesReport | null;
 }
 
 export interface PublishStatus {
@@ -40,6 +54,7 @@ export interface PublishStatus {
 export interface RunItem {
   id: string;
   format: PostFormat;
+  compliance: RulesReport | null;
   title: string;
   hook: string | null;
   platforms: Platform[];

@@ -131,6 +131,14 @@ Design rules:
   enabled and `stop_reason == "refusal"` is checked before use.
 * **Prompt caching:** the channel brief + style guide is a stable system prompt
   with a cache breakpoint, so a batch of 10 scripts pays for it once.
+* **Automatic rules check** (`app/compliance/`): before render, the draft is checked for
+  engagement bait (Meta's react/comment/share/tag/vote baiting, in English, Hindi and Hinglish),
+  the brief's banned topics and copies of earlier posts; after render, for music without a licence
+  on record. Blocking problems send the draft back to the Creator automatically (up to 2 times);
+  after that a person decides. Blocked posts never auto-publish and the API refuses to approve them.
+  The Publisher's per-platform captions are checked again (length and hashtag limits too), rewritten
+  once, and a platform that still fails is skipped with the reason recorded. Clickbait, health/money
+  claims and hashtag stuffing are warnings only.
 * **Idempotency:** each publish job has a unique key; the Publisher skips a
   platform that already has a remote post ID, so graph retries never
   double-post.
@@ -302,7 +310,7 @@ Social-Media-Automation/
 │   ├── Dockerfile                  # python 3.12 + ffmpeg
 │   ├── pyproject.toml
 │   ├── alembic.ini
-│   ├── migrations/versions/        # 0001 schema, 0002 Timescale, 0003 brief soft delete, 0004 formats/scheduler/goals
+│   ├── migrations/versions/        # 0001 schema, 0002 Timescale, 0003 brief soft delete, 0004 formats/scheduler/goals, 0005 rules report
 │   ├── tests/                      # render, HITL graph, auth, Postgres integration
 │   └── app/
 │       ├── main.py                 # FastAPI app factory
@@ -315,6 +323,7 @@ Social-Media-Automation/
 │       │   ├── models.py           # SQLAlchemy models
 │       │   ├── repo.py             # data access used by agents/workers
 │       │   └── init_checkpoints.py # LangGraph checkpoint tables
+│       ├── compliance/rules.py     # pre-publish rules check (block / warn)
 │       ├── agents/
 │       │   ├── schemas.py          # ContentPlan, VideoScript, PublishPlan...
 │       │   ├── state.py            # LangGraph state

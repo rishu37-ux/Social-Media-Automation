@@ -167,6 +167,14 @@ function ItemRow({ item }: { item: RunItem }) {
           </span>
           <span className="font-medium">{item.title}</span>
           <span className={`rounded-full px-2 py-0.5 text-xs ${cls}`}>{label}</span>
+          {(() => {
+            const issues = item.compliance?.issues ?? [];
+            const block = issues.filter((i) => i.severity === "block").length;
+            const warn = issues.length - block;
+            if (block) return <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-800">✕ {block} rule {block === 1 ? "problem" : "problems"}</span>;
+            if (warn) return <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">! {warn} {warn === 1 ? "warning" : "warnings"}</span>;
+            return null;
+          })()}
           {item.status === "awaiting_approval" && (
             <Link href="/approvals" className="text-xs font-medium text-blue-700 underline">Review →</Link>
           )}

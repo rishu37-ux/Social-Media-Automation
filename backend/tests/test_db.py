@@ -466,3 +466,40 @@ def test_text_posts_in_approvals_and_assets_replaced(monkeypatch):
     assert set(pending) == {str(item_id), str(text_id)}
     assert pending[str(text_id)]["media_type"] == "none" and pending[str(text_id)]["preview_url"] is None
     assert pending[str(text_id)]["format"] == "text" and pending[str(item_id)]["media_type"] == "video"
+
+
+def test_rules_report_blocks_approval_and_duplicates_found():
+    from fastapi import HTTPException
+
+    from app.api.deps import Principal
+    from app.api.routes import runs
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    ws_id, _, _, item_id = run(_seed())  # seed item: "Black holes in 30s", awaiting approval
+
+    async def add_sibling():
+        async with SessionLocal() as db:
+            seed = await db.get(m.ContentItem, item_id)
+            other = m.ContentItem(run_id=seed.run_id, idea={"working_title": "x"}, format="text",
+                                  script={"title": "Old", "caption": "A caption we already used once."})
+            db.add(other)
+            await db.commit()
+            return other.id
+    run(add_sibling())
+    texts = run(repo.previous_post_texts(str(item_id)))
+    assert "A caption we already used once." in texts and "Black holes in 30s" not in texts  # excludes itself
+
+    report = {"ok": False, "issues": [{"code": "engagement_bait_tag", "severity": "block",
+                                        "message": "Engagement bait (tag baiting).", "excerpt": "tag a friend"}]}
+    run(repo.save_compliance(str(item_id), report))
+    editor = Principal(user_id=uuid.uuid4(), clerk_user_id="u", session_id=None, workspace_id=ws_id, role="editor")
+    with pytest.raises(HTTPException) as e:
+        run(runs.decide(item_id, runs.Decision(decision="approved"), editor))
+    assert e.value.status_code == 409 and "tag baiting" in e.value.detail
+
+    async def status():
+        async with SessionLocal() as db:
+            return (await db.get(m.ContentItem, item_id)).status
+    assert run(status()) == "awaiting_approval"  # refused before anything changed

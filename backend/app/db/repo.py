@@ -98,6 +98,33 @@ async def save_script(item_id: str, script: dict) -> None:
         await db.commit()
 
 
+async def save_compliance(item_id: str, report: dict) -> None:
+    async with SessionLocal() as db:
+        item = await db.get(ContentItem, uuid.UUID(item_id))
+        item.compliance = report
+        await db.commit()
+
+
+async def previous_post_texts(item_id: str, limit: int = 500) -> list[str]:
+    """Titles and captions of the workspace's other recent posts, for the duplicate check."""
+    sql = text("""
+        SELECT ci.script->>'title' AS title, coalesce(ci.script->>'caption', ci.script->>'description') AS body
+        FROM content_items ci
+        JOIN agent_runs ar ON ar.id = ci.run_id
+        JOIN channel_briefs cb ON cb.id = ar.brief_id
+        WHERE cb.workspace_id = (
+            SELECT cb2.workspace_id FROM content_items c2
+            JOIN agent_runs a2 ON a2.id = c2.run_id JOIN channel_briefs cb2 ON cb2.id = a2.brief_id
+            WHERE c2.id = :item_id)
+          AND ci.id <> :item_id AND ci.script IS NOT NULL AND ci.status <> 'rejected'
+        ORDER BY ar.created_at DESC
+        LIMIT :limit
+    """)
+    async with SessionLocal() as db:
+        rows = (await db.execute(sql, {"item_id": uuid.UUID(item_id), "limit": limit})).all()
+    return [t for r in rows for t in (r.title, r.body) if t]
+
+
 async def channel_auto_publish(item_id: str) -> bool:
     async with SessionLocal() as db:
         q = (select(ChannelBriefRow.auto_publish)

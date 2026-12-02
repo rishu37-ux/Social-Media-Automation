@@ -134,4 +134,6 @@ def render_video(content_item_id: str, script: VideoScript, brief: ChannelBrief,
             thumbnail_s3_key=f"{prefix}/thumb.jpg",
             duration_s=duration,
             attributions=sorted(set(attributions)),
+            music_source=track.file,
+            music_license=track.license,
         )

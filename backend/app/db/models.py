@@ -106,6 +106,7 @@ class ContentItem(Base):
     format: Mapped[str] = mapped_column(String(10), default="reel", server_default="reel")  # PostFormat
     script: Mapped[dict | None]
     status: Mapped[str] = mapped_column(String(30), default="drafting", server_default="drafting")
+    compliance: Mapped[dict | None]  # latest rules-check report: {"ok": bool, "issues": [...]}
     # drafting | rendering | awaiting_approval | approved | rejected | publishing | done | failed
     approved_by: Mapped[uuid.UUID | None] = _fk("users.id", ondelete="SET NULL")
 

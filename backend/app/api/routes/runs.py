@@ -43,6 +43,7 @@ async def list_runs(limit: int = Query(20, ge=1, le=100), p: Principal = Depends
         items_by_run.setdefault(i.run_id, []).append({
             "id": str(i.id),
             "format": i.format,
+            "compliance": i.compliance,
             "title": (i.script or {}).get("title") or i.idea.get("working_title"),
             "hook": i.idea.get("hook"),
             "platforms": i.idea.get("target_platforms", []),
@@ -87,6 +88,7 @@ async def pending_approvals(p: Principal = Depends(current_principal)):
         )).all()
     return [
         {"id": str(item.id), "format": item.format, "idea": item.idea, "script": item.script,
+         "compliance": item.compliance,
          "media_type": kind or "none",
          "preview_url": presigned_get_url(key, expires_s=900) if key else None}
         for item, key, kind in rows
@@ -105,6 +107,10 @@ async def decide(item_id: uuid.UUID, body: Decision, p: Principal = Depends(curr
         item = await db.get(ContentItem, item_id)
         if not item or item.status != "awaiting_approval":
             raise HTTPException(409, "item is not awaiting approval")
+        blocking = [i for i in (item.compliance or {}).get("issues", []) if i.get("severity") == "block"]
+        if body.decision == "approved" and blocking:
+            raise HTTPException(409, "Can't approve: the rules check found problems that would hurt monetization. "
+                                     "Request changes or reject. " + " ".join(i["message"] for i in blocking))
         item.status = "deciding"  # guard against double submission
         if body.decision == "approved":
             item.approved_by = p.user_id

@@ -23,7 +23,10 @@ class ItemState(TypedDict, total=False):
     asset: RenderedAsset
     review: Literal["approved", "rejected", "revise"]
     review_notes: str
-    revisions: int
+    revisions: int          # reviewer-requested revisions
+    auto_fix: bool          # the current revision was requested by the rules check, not a person
+    auto_fixes: int         # automatic rules-check revisions so far
+    compliance: dict        # latest rules-check report (compliance.Report.to_dict())
     publish_plan: PublishPlan
     results: Annotated[list[dict], operator.add]
 

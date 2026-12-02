@@ -1,9 +1,9 @@
 """LangGraph wiring.
 
 strategy_graph:  START -> strategist -> END
-item_graph:      START -> creator -> render -> human_review --approved--> plan_publish -> publish -> END
-                                         ^            |--revise--> creator
-                                         |            '--rejected--> END
+item_graph:      START -> creator -> check_content -> render -> human_review --approved--> plan_publish -> publish -> END
+                            ^              |                         |--revise--> creator
+                            '-- auto-fix --'                         '--rejected--> END
 """
 import asyncio
 from typing import Literal
@@ -17,11 +17,13 @@ from app.agents.creator import creator_node
 from app.agents.publisher import plan_publish_node, publish_node
 from app.agents.state import ItemState, StrategyState
 from app.agents.strategist import strategist_node
+from app.compliance import check_asset, check_post
 from app.db import repo
 from app.pipeline.composer import render_video
 from app.pipeline.images import render_image
 
 MAX_REVISIONS = 2
+MAX_AUTO_FIXES = 2  # rules-check rewrites before a person has to look
 
 # Pydantic models stored in graph state must be allow-listed for checkpoint
 # deserialization (LangGraph blocks unknown types by default).
@@ -29,6 +31,23 @@ _STATE_TYPES = (schemas.ChannelBrief, schemas.ContentIdea, schemas.ContentPlan, 
                 schemas.VideoScript, schemas.StaticPost, schemas.PlatformPost, schemas.PublishPlan,
                 schemas.RenderedAsset, schemas.Platform, schemas.PostFormat)
 CHECKPOINT_SERDE = JsonPlusSerializer(allowed_msgpack_modules=[(t.__module__, t.__name__) for t in _STATE_TYPES])
+
+
+async def check_content_node(state: ItemState) -> dict:
+    """Rules check on the Creator's draft (engagement bait, banned topics, copies of earlier posts...).
+    Blocking issues go straight back to the Creator, up to MAX_AUTO_FIXES times."""
+    previous = await repo.previous_post_texts(state["content_item_id"])
+    report = check_post(state["script"], state["brief"].banned_topics, previous)
+    update: dict = {"compliance": report.to_dict()}
+    if not report.ok and state.get("auto_fixes", 0) < MAX_AUTO_FIXES:
+        update |= {"review": "revise", "auto_fix": True, "auto_fixes": state.get("auto_fixes", 0) + 1,
+                   "review_notes": "Fix these Facebook-policy problems and keep everything else:\n"
+                                   + report.notes_for_writer()}
+    return update
+
+
+def route_after_check(state: ItemState) -> Literal["creator", "render"]:
+    return "creator" if state.get("auto_fix") else "render"
 
 
 async def render_node(state: ItemState) -> dict:
@@ -46,11 +65,19 @@ async def render_node(state: ItemState) -> dict:
         asset = await asyncio.to_thread(render_image, item_id, state["script"], fmt)
     if asset.media_s3_key:
         await repo.save_asset(item_id, asset)
-    return {"asset": asset}
+    # Media checks (music licence) join the text checks from check_content.
+    report = check_asset(asset, fmt.value)
+    compliance = state.get("compliance") or {"ok": True, "issues": []}
+    issues = compliance["issues"] + report.to_dict()["issues"]
+    compliance = {"ok": not any(i["severity"] == "block" for i in issues), "issues": issues}
+    await repo.save_compliance(item_id, compliance)
+    return {"asset": asset, "compliance": compliance}
 
 
 async def human_review_node(state: ItemState) -> dict:
-    if await repo.channel_auto_publish(state["content_item_id"]):
+    blocked = not (state.get("compliance") or {}).get("ok", True)
+    # Auto-publish only clean posts; anything the rules check blocked waits for a person.
+    if not blocked and await repo.channel_auto_publish(state["content_item_id"]):
         return {"review": "approved"}
     await repo.set_item_status(state["content_item_id"], "awaiting_approval")
     # Pauses the run; state is checkpointed in Postgres. The API resumes it with
@@ -61,8 +88,12 @@ async def human_review_node(state: ItemState) -> dict:
             "script": state["script"].model_dump(mode="json"),
             "format": state["idea"].format.value,
             "media_s3_key": state["asset"].media_s3_key,
+            "compliance": state.get("compliance"),
         }
     )
+    if decision["decision"] == "approved" and blocked:
+        # The API refuses this too; never publish a post with blocking issues.
+        return {"review": "revise", "review_notes": decision.get("notes", ""), "auto_fix": False}
     return {"review": decision["decision"], "review_notes": decision.get("notes", "")}
 
 
@@ -85,13 +116,15 @@ def build_strategy_graph() -> StateGraph:
 def build_item_graph() -> StateGraph:
     g = StateGraph(ItemState)
     g.add_node("creator", creator_node)
+    g.add_node("check_content", check_content_node)
     g.add_node("render", render_node)
     g.add_node("human_review", human_review_node)
     g.add_node("plan_publish", plan_publish_node)
     g.add_node("publish", publish_node)
 
     g.add_edge(START, "creator")
-    g.add_edge("creator", "render")
+    g.add_edge("creator", "check_content")
+    g.add_conditional_edges("check_content", route_after_check)
     g.add_edge("render", "human_review")
     g.add_conditional_edges("human_review", route_after_review)
     g.add_edge("plan_publish", "publish")

@@ -12,7 +12,8 @@ async def creator_node(state: ItemState) -> dict:
     brief_json = state["brief"].model_dump_json(indent=2)
     user = f"Write the {idea.format.value} for this idea:\n{idea.model_dump_json(indent=2)}"
     if state.get("review") == "revise":
-        user += f"\n\nThe reviewer asked for changes to the previous draft:\n{state.get('review_notes', '')}"
+        who = "An automatic rules check rejected" if state.get("auto_fix") else "The reviewer asked for changes to"
+        user += f"\n\n{who} the previous draft:\n{state.get('review_notes', '')}"
         user += f"\n\nPrevious draft:\n{state['script'].model_dump_json(indent=2)}"
 
     if idea.format in DURATION_LIMITS:
@@ -29,5 +30,6 @@ async def creator_node(state: ItemState) -> dict:
         if idea.format != PostFormat.TEXT and not script.stock_keywords:
             raise ValueError(f"{idea.format.value} post has no image keywords; retry")
 
-    revised = 1 if state.get("review") == "revise" else 0
-    return {"script": script, "review": None, "revisions": state.get("revisions", 0) + revised}
+    # Automatic fixes don't use up the reviewer's revision budget.
+    revised = 1 if state.get("review") == "revise" and not state.get("auto_fix") else 0
+    return {"script": script, "review": None, "auto_fix": False, "revisions": state.get("revisions", 0) + revised}

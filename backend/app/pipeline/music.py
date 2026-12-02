@@ -23,8 +23,16 @@ class Track:
     attribution: str | None
 
 
+def has_licence(text: str | None) -> bool:
+    text = (text or "").strip()
+    return bool(text) and not text.lower().startswith("replace with")
+
+
 def pick_track(mood: str, min_duration_s: float, recently_used: set[str] = frozenset()) -> Track:
     entries = json.loads(CATALOG.read_text())
+    # Prefer tracks with a real licence on record; the pre-publish check blocks the rest.
+    licensed = [e for e in entries if has_licence(e.get("license"))]
+    entries = licensed or entries
     pool = [e for e in entries if e["mood"] == mood and e["duration_s"] >= min_duration_s] or entries
     fresh = [e for e in pool if e["file"] not in recently_used] or pool
     e = random.choice(fresh)

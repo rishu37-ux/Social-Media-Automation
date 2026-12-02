@@ -42,6 +42,7 @@ async def list_runs(limit: int = Query(20, ge=1, le=100), p: Principal = Depends
     for i in items:
         items_by_run.setdefault(i.run_id, []).append({
             "id": str(i.id),
+            "format": i.format,
             "title": (i.script or {}).get("title") or i.idea.get("working_title"),
             "hook": i.idea.get("hook"),
             "platforms": i.idea.get("target_platforms", []),
@@ -77,15 +78,18 @@ async def create_run(brief_id: uuid.UUID, p: Principal = Depends(current_princip
 async def pending_approvals(p: Principal = Depends(current_principal)):
     async with SessionLocal() as db:
         rows = (await db.execute(
-            select(ContentItem, MediaAsset.s3_key)
+            select(ContentItem, MediaAsset.s3_key, MediaAsset.kind)
             .join(AgentRun).join(ChannelBriefRow)
-            .join(MediaAsset, (MediaAsset.content_item_id == ContentItem.id) & (MediaAsset.kind == "video"))
+            # outer join: text posts have no media
+            .outerjoin(MediaAsset, (MediaAsset.content_item_id == ContentItem.id)
+                       & MediaAsset.kind.in_(("video", "image")))
             .where(ChannelBriefRow.workspace_id == p.workspace_id, ContentItem.status == "awaiting_approval")
         )).all()
     return [
-        {"id": str(item.id), "idea": item.idea, "script": item.script,
-         "preview_url": presigned_get_url(key, expires_s=900)}
-        for item, key in rows
+        {"id": str(item.id), "format": item.format, "idea": item.idea, "script": item.script,
+         "media_type": kind or "none",
+         "preview_url": presigned_get_url(key, expires_s=900) if key else None}
+        for item, key, kind in rows
     ]
 
 

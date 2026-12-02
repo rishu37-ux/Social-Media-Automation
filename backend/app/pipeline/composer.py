@@ -4,17 +4,20 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 from app.agents.schemas import ChannelBrief, RenderedAsset, VideoScript
 from app.pipeline.captions import build_ass
+from app.pipeline.fonts import bold_font
 from app.pipeline.music import pick_track
 from app.pipeline.storage import download_to, upload_file
 from app.pipeline.tts import Word, get_tts
 from app.pipeline.visuals import get_visual_provider
 
 log = logging.getLogger(__name__)
-W, H, FPS = 1080, 1920, 30
+FPS = 30
+VERTICAL = (1080, 1920)
+LANDSCAPE = (1920, 1080)
 
 
 def _ff(*args: str) -> None:
@@ -36,8 +39,9 @@ def scene_spans(script: VideoScript, words: list[Word], total: float) -> list[tu
     return [(spans[i][0], spans[i + 1][0] if i + 1 < len(spans) else total) for i in range(len(spans))]
 
 
-def normalize_clip(src: str, dst: str, seconds: float) -> None:
-    """Scale-to-cover + center-crop to 9:16, fixed fps, strip audio, loop if short."""
+def normalize_clip(src: str, dst: str, seconds: float, size: tuple[int, int] = VERTICAL) -> None:
+    """Scale-to-cover + center-crop to the target size, fixed fps, strip audio, loop if short."""
+    W, H = size
     _ff("-stream_loop", "-1", "-i", src, "-t", f"{seconds:.3f}",
         "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},setsar=1,format=yuv420p",
         "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", dst)
@@ -64,21 +68,19 @@ def compose(clips: list[str], voice: str, music: str, ass: str, duration: float,
         "-movflags", "+faststart", out)
 
 
-def make_thumbnail(video: str, title: str, out: str) -> None:
+def make_thumbnail(video: str, title: str, out: str, size: tuple[int, int] = VERTICAL) -> None:
+    W, H = size
     frame = out + ".frame.jpg"
     _ff("-ss", "1", "-i", video, "-frames:v", "1", frame)
     img = Image.open(frame).convert("RGB")
     draw = ImageDraw.Draw(img)
-    try:
-        font = ImageFont.truetype("Montserrat-ExtraBold.ttf", 96)
-    except OSError:
-        font = ImageFont.load_default(size=96)
-    draw.multiline_text((W // 2, H // 3), _wrap(title, 16), font=font, fill="white",
+    font = bold_font(title, 96 if H > W else 80)
+    draw.multiline_text((W // 2, H // 3), wrap_text(title, 16 if H > W else 28), font=font, fill="white",
                         anchor="mm", align="center", stroke_width=8, stroke_fill="black")
     img.save(out, quality=90)
 
 
-def _wrap(text: str, width: int) -> str:
+def wrap_text(text: str, width: int) -> str:
     lines, cur = [], ""
     for word in text.split():
         if len(cur) + len(word) + 1 > width and cur:
@@ -89,7 +91,10 @@ def _wrap(text: str, width: int) -> str:
     return "\n".join(lines + [cur])
 
 
-def render_video(content_item_id: str, script: VideoScript, brief: ChannelBrief) -> RenderedAsset:
+def render_video(content_item_id: str, script: VideoScript, brief: ChannelBrief, landscape: bool = False) -> RenderedAsset:
+    """Reels render vertical 9:16; long videos (format "video") render landscape 16:9."""
+    size = LANDSCAPE if landscape else VERTICAL
+    orientation = "landscape" if landscape else "portrait"
     with tempfile.TemporaryDirectory(prefix="render_") as tmp:
         work = Path(tmp)
         narration = " ".join(s.voiceover.strip() for s in script.scenes)
@@ -101,11 +106,11 @@ def render_video(content_item_id: str, script: VideoScript, brief: ChannelBrief)
         clips = []
         for i, ((start, end), scene) in enumerate(zip(scene_spans(script, vo.words, duration), script.scenes)):
             raw, credit = provider.clip_for_scene(scene.visual_prompt, scene.stock_keywords, end - start,
-                                                  str(work / f"raw_{i}.mp4"))
+                                                  str(work / f"raw_{i}.mp4"), orientation)
             if credit:
                 attributions.append(credit)
             norm = str(work / f"scene_{i}.mp4")
-            normalize_clip(raw, norm, end - start)
+            normalize_clip(raw, norm, end - start, size)
             clips.append(norm)
 
         track = pick_track(script.music_mood, duration)
@@ -113,18 +118,19 @@ def render_video(content_item_id: str, script: VideoScript, brief: ChannelBrief)
         if track.attribution:
             attributions.append(track.attribution)
 
-        ass = build_ass(vo.words, str(work / "captions.ass"))
+        ass = build_ass(vo.words, str(work / "captions.ass"), landscape=landscape)
         final = str(work / "final.mp4")
         compose(clips, vo.audio_path, music, ass, duration, final, work)
         thumb = str(work / "thumb.jpg")
-        make_thumbnail(final, script.title, thumb)
+        make_thumbnail(final, script.title, thumb, size)
 
         prefix = f"renders/{content_item_id}"
         upload_file(final, f"{prefix}/final.mp4", "video/mp4")
         upload_file(thumb, f"{prefix}/thumb.jpg", "image/jpeg")
         log.info("rendered %s (%.1fs, %d scenes)", content_item_id, duration, len(clips))
         return RenderedAsset(
-            video_s3_key=f"{prefix}/final.mp4",
+            media_type="video",
+            media_s3_key=f"{prefix}/final.mp4",
             thumbnail_s3_key=f"{prefix}/thumb.jpg",
             duration_s=duration,
             attributions=sorted(set(attributions)),

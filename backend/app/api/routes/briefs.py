@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.schemas import ChannelBrief
+from app.agents.schemas import FACEBOOK_ONLY_FORMATS, ChannelBrief, PostFormat
 from app.api.deps import Principal, current_principal, require_editor
 from app.db.models import ChannelBriefRow, SocialAccount
 from app.db.session import SessionLocal
@@ -20,11 +20,17 @@ class BriefIn(BaseModel):
     audience: str = Field(min_length=3, max_length=500)
     tone: str = Field(min_length=2, max_length=200)
     language: str = Field("en", pattern=r"^[a-z]{2}(-[A-Z]{2})?$")
-    videos_per_run: int = Field(5, ge=1, le=10)
+    videos_per_run: int = Field(5, ge=1, le=40)  # posts per run, all formats
     style_guide: str = Field("", max_length=4000)
     banned_topics: list[str] = Field(default_factory=list, max_length=50)
     account_ids: list[uuid.UUID] = Field(min_length=1, max_length=3)
+    formats: list[PostFormat] = Field(default_factory=lambda: [PostFormat.REEL], min_length=1)
     auto_publish: bool = False
+
+    @field_validator("formats")
+    @classmethod
+    def unique_formats(cls, v: list[PostFormat]) -> list[PostFormat]:
+        return [f for f in PostFormat if f in v]  # de-duplicated, in a fixed order
 
     @field_validator("niche", "audience", "tone", "style_guide")
     @classmethod
@@ -53,6 +59,7 @@ def _out(row: ChannelBriefRow) -> dict:
         "videos_per_run": b.get("videos_per_run", 5),
         "banned_topics": b.get("banned_topics", []),
         "style_guide": b.get("style_guide", ""),
+        "formats": b.get("formats", ["reel"]),
         "account_ids": [str(a) for a in row.account_ids],
         "auto_publish": row.auto_publish,
     }
@@ -78,9 +85,12 @@ async def _validated(db: AsyncSession, body: BriefIn, p: Principal) -> tuple[Cha
         raise HTTPException(400, "Pick at most one account per platform; the Publisher posts to one account each.")
     if any(a.status != "active" for a in accounts):
         raise HTTPException(400, "Reconnect the selected accounts that need it before using them in a brief.")
+    facebook_only = [f.value for f in body.formats if f in FACEBOOK_ONLY_FORMATS]
+    if facebook_only and "facebook" not in platforms:
+        raise HTTPException(400, f"{', '.join(facebook_only)} posts publish to Facebook: select a Facebook Page.")
     brief = ChannelBrief(
         niche=body.niche, audience=body.audience, tone=body.tone, language=body.language,
-        platforms=sorted(platforms), videos_per_run=body.videos_per_run,
+        platforms=sorted(platforms), formats=body.formats, videos_per_run=body.videos_per_run,
         style_guide=body.style_guide, banned_topics=body.banned_topics,
     )
     return brief, list(accounts)

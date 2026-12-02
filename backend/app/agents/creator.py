@@ -1,25 +1,33 @@
-from app.agents.prompts import CREATOR_SYSTEM
-from app.agents.schemas import VideoScript
+from app.agents.prompts import CREATOR_LONG_VIDEO_SYSTEM, CREATOR_STATIC_SYSTEM, CREATOR_SYSTEM
+from app.agents.schemas import PostFormat, StaticPost, VideoScript
 from app.agents.state import ItemState
 from app.core.llm import structured_call
 
-MAX_SECONDS = 60.0
+# (min, max) total seconds per video format
+DURATION_LIMITS = {PostFormat.REEL: (0.0, 60.0), PostFormat.VIDEO: (180.0, 420.0)}
 
 
 async def creator_node(state: ItemState) -> dict:
     idea = state["idea"]
-    user = f"Write the script for this idea:\n{idea.model_dump_json(indent=2)}"
+    brief_json = state["brief"].model_dump_json(indent=2)
+    user = f"Write the {idea.format.value} for this idea:\n{idea.model_dump_json(indent=2)}"
     if state.get("review") == "revise":
         user += f"\n\nThe reviewer asked for changes to the previous draft:\n{state.get('review_notes', '')}"
         user += f"\n\nPrevious draft:\n{state['script'].model_dump_json(indent=2)}"
 
-    script = await structured_call(
-        system=CREATOR_SYSTEM.format(brief=state["brief"].model_dump_json(indent=2)),
-        user=user,
-        schema=VideoScript,
-        effort="medium",
-    )
-    total = sum(s.est_seconds for s in script.scenes)
-    if total > MAX_SECONDS:
-        raise ValueError(f"Script too long ({total:.0f}s); retry")
-    return {"script": script, "review": None, "revisions": state.get("revisions", 0) + (1 if state.get("review") == "revise" else 0)}
+    if idea.format in DURATION_LIMITS:
+        system = (CREATOR_SYSTEM if idea.format == PostFormat.REEL else CREATOR_LONG_VIDEO_SYSTEM).format(brief=brief_json)
+        script = await structured_call(system=system, user=user, schema=VideoScript,
+                                       effort="medium", max_tokens=32000 if idea.format == PostFormat.VIDEO else 16000)
+        lo, hi = DURATION_LIMITS[idea.format]
+        total = sum(s.est_seconds for s in script.scenes)
+        if not lo <= total <= hi:
+            raise ValueError(f"{idea.format.value} script is {total:.0f}s, outside {lo:.0f}-{hi:.0f}s; retry")
+    else:
+        system = CREATOR_STATIC_SYSTEM.format(format=idea.format.value, brief=brief_json)
+        script = await structured_call(system=system, user=user, schema=StaticPost, effort="low")
+        if idea.format != PostFormat.TEXT and not script.stock_keywords:
+            raise ValueError(f"{idea.format.value} post has no image keywords; retry")
+
+    revised = 1 if state.get("review") == "revise" else 0
+    return {"script": script, "review": None, "revisions": state.get("revisions", 0) + revised}

@@ -39,7 +39,7 @@ class InstagramReelsConnector(PlatformConnector):
             # 1. Create the Reels container. Meta fetches the video from this URL.
             container = await self._check(await http.post(graph_url(f"{ig_user}/media"), data={
                 "media_type": "REELS",
-                "video_url": presigned_get_url(req.video_s3_key, expires_s=3600),
+                "video_url": presigned_get_url(req.media_s3_key, expires_s=3600),
                 "caption": req.caption,
                 "share_to_feed": "true",
                 "access_token": self._token,
@@ -72,7 +72,7 @@ class InstagramReelsConnector(PlatformConnector):
             ))
         return PublishResult(remote_id=published["id"], status="published", permalink=media.get("permalink"))
 
-    async def fetch_metrics(self, remote_id: str) -> dict[str, float]:
+    async def fetch_metrics(self, remote_id: str, fmt=None) -> dict[str, float]:
         async with httpx.AsyncClient(timeout=30) as http:
             data = await self._check(await http.get(graph_url(f"{remote_id}/insights"), params={
                 "metric": "views,reach,likes,comments,shares,saved",

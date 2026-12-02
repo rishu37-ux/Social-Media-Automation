@@ -3,7 +3,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 from app.agents.prompts import PUBLISHER_SYSTEM
-from app.agents.schemas import Platform, PublishPlan
+from app.agents.schemas import Platform, PublishPlan, VideoScript
 from app.agents.state import ItemState
 from app.connectors.base import PublishRequest, get_connector
 from app.core.llm import structured_call
@@ -12,8 +12,11 @@ from app.db import repo
 
 async def plan_publish_node(state: ItemState) -> dict:
     script, idea = state["script"], state["idea"]
+    fields = {"title", "description", "hashtags", "youtube_tags"} if isinstance(script, VideoScript) \
+        else {"title", "caption", "overlay_text", "hashtags"}
     user = (
-        f"Video metadata:\n{script.model_dump_json(include={'title', 'description', 'hashtags', 'youtube_tags'}, indent=2)}\n"
+        f"Post format: {idea.format.value}\n"
+        f"Metadata:\n{script.model_dump_json(include=fields, indent=2)}\n"
         f"Platforms: {[p.value for p in idea.target_platforms]}\n"
         f"Requested publish time (UTC): {idea.suggested_publish_at.isoformat()}\n"
         f"Current time (UTC): {datetime.now(UTC).isoformat()}\n"
@@ -40,7 +43,8 @@ async def publish_node(state: ItemState) -> dict:
         connector = get_connector(post.platform, account)
         req = PublishRequest(
             idempotency_key=f"{item_id}:{post.platform}",
-            video_s3_key=asset.video_s3_key,
+            format=state["idea"].format,
+            media_s3_key=asset.media_s3_key,
             thumbnail_s3_key=asset.thumbnail_s3_key,
             title=post.title or script.title,
             caption=post.caption,
@@ -48,13 +52,13 @@ async def publish_node(state: ItemState) -> dict:
             publish_at=post.publish_at,
             contains_synthetic_media=script.uses_realistic_synthetic_media,
         )
-        if not connector.supports_native_scheduling and req.publish_at > datetime.now(UTC) + timedelta(minutes=5):
-            # e.g. Instagram: no scheduling API and containers expire after 24 h,
-            # so a Celery ETA task does the whole upload at the slot.
-            from app.workers.tasks import publish_at_slot
-
-            publish_at_slot.apply_async(args=[item_id, post.platform.value, req.model_dump(mode="json")], eta=req.publish_at)
-            await repo.record_publish_queued(item_id, post.platform, req.publish_at)
+        if req.format not in connector.formats:
+            await repo.record_publish_error(item_id, post.platform, f"{post.platform} doesn't take {req.format} posts")
+            return {"platform": post.platform, "status": "error", "error": f"unsupported format {req.format}"}
+        if not connector.schedules_natively(req.format, req.publish_at) and req.publish_at > datetime.now(UTC) + timedelta(minutes=5):
+            # e.g. Instagram, Facebook photos and stories: our scheduler
+            # (workers.tasks.dispatch_due_posts) does the whole upload at the slot.
+            await repo.record_publish_queued(item_id, post.platform, req.publish_at, req.model_dump(mode="json"))
             return {"platform": post.platform, "status": "queued", "eta": req.publish_at.isoformat()}
         try:
             result = await connector.publish(req)

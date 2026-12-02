@@ -1,5 +1,5 @@
 FROM python:3.12-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core \
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /srv
 COPY backend/pyproject.toml .

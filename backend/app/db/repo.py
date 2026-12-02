@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.agents.schemas import RenderedAsset
@@ -110,9 +110,13 @@ async def channel_auto_publish(item_id: str) -> bool:
 async def save_asset(item_id: str, asset: RenderedAsset) -> None:
     async with SessionLocal() as db:
         cid = uuid.UUID(item_id)
-        db.add(MediaAsset(content_item_id=cid, kind="video", s3_key=asset.video_s3_key,
-                          duration_s=asset.duration_s, attribution="; ".join(asset.attributions) or None))
-        db.add(MediaAsset(content_item_id=cid, kind="thumbnail", s3_key=asset.thumbnail_s3_key))
+        # A revision re-renders to the same S3 keys; replace the rows so each item has one current asset.
+        await db.execute(delete(MediaAsset).where(MediaAsset.content_item_id == cid,
+                                                  MediaAsset.kind.in_(("video", "image", "thumbnail"))))
+        db.add(MediaAsset(content_item_id=cid, kind=asset.media_type, s3_key=asset.media_s3_key,
+                          duration_s=asset.duration_s or None, attribution="; ".join(asset.attributions) or None))
+        if asset.thumbnail_s3_key and asset.thumbnail_s3_key != asset.media_s3_key:
+            db.add(MediaAsset(content_item_id=cid, kind="thumbnail", s3_key=asset.thumbnail_s3_key))
         await db.commit()
 
 
@@ -155,8 +159,24 @@ async def record_publish(item_id: str, platform, result: PublishResult) -> None:
                       status=result.status, error=None)
 
 
-async def record_publish_queued(item_id: str, platform, eta: datetime) -> None:
-    await _upsert_job(item_id, platform, status="queued", scheduled_for=eta)
+async def record_publish_queued(item_id: str, platform, eta: datetime, request: dict) -> None:
+    """Hand the post to our scheduler (dispatch_due_posts), which publishes it at `eta`."""
+    await _upsert_job(item_id, platform, status="queued", scheduled_for=eta, request=request, error=None)
+
+
+async def claim_due_jobs(limit: int = 50) -> list[uuid.UUID]:
+    """Atomically move due queued jobs to "publishing". SKIP LOCKED lets several
+    dispatchers run at once without two of them claiming the same job."""
+    async with SessionLocal() as db, db.begin():
+        ids = list((await db.execute(
+            select(PublishJob.id)
+            .where(PublishJob.status == "queued", PublishJob.scheduled_for <= func.now())
+            .order_by(PublishJob.scheduled_for).limit(limit)
+            .with_for_update(skip_locked=True)
+        )).scalars())
+        if ids:
+            await db.execute(update(PublishJob).where(PublishJob.id.in_(ids)).values(status="publishing"))
+    return ids
 
 
 async def record_publish_error(item_id: str, platform, error: str) -> None:

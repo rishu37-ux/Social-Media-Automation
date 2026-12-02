@@ -285,6 +285,8 @@ def test_create_brief():
     rejected(400, account_ids=[str(yt), str(foreign)])   # account from another workspace
     rejected(400, account_ids=[str(ig), str(ig2)])       # two accounts on one platform
     rejected(400, account_ids=[str(stale)])              # needs reconnecting
+    rejected(400, formats=["reel", "photo"])             # photo posts need a Facebook Page
+    assert created["formats"] == ["reel"]                # default
     viewer = Principal(user_id=uid, clerk_user_id="u", session_id=None, workspace_id=ws, role="viewer")
     with pytest.raises(HTTPException) as e:
         run(briefs.create_brief(briefs.BriefIn(**body), viewer))
@@ -353,3 +355,114 @@ def test_update_and_delete_brief():
 
     listed = run(runs.list_runs(limit=20, p=editor))
     assert [r["id"] for r in listed] == [str(run_id)] and listed[0]["niche"] == "Famous bridges"
+
+
+def test_goal_progress_from_snapshots():
+    """Views gained per day come from per-post lifetime snapshots, in the goal's time zone."""
+    from datetime import date, time
+    from zoneinfo import ZoneInfo
+
+    from fastapi import HTTPException
+
+    from app.api.deps import Principal
+    from app.api.routes import goals
+    from app.db import models as m
+    from app.db.session import SessionLocal
+
+    ws_id, acct_id, _, item_id = run(_seed())
+    p = Principal(user_id=uuid.uuid4(), clerk_user_id="u", session_id=None, workspace_id=ws_id, role="editor")
+    ist = ZoneInfo("Asia/Kolkata")
+    today = datetime.now(ist).date()
+    start = today - timedelta(days=2)
+
+    async def snapshots():
+        async with SessionLocal() as db:
+            old = m.PublishJob(content_item_id=item_id, social_account_id=acct_id, platform="youtube",
+                               idempotency_key=f"{item_id}:old", remote_post_id="v-old", status="published")
+            db.add(old)
+            await db.flush()
+
+            def at(d, hh, views, job=old.id):
+                db.add(m.PostMetric(time=datetime.combine(d, time(hh), ist), publish_job_id=job,
+                                    metrics={"views": views}))
+            at(start - timedelta(days=1), 12, 1_000)   # before the goal: baseline only
+            at(start, 9, 1_500)                         # +500 on day 1
+            at(start, 23, 2_000)                        # day 1 total +1,000 (23:00 IST is still day 1)
+            at(start + timedelta(days=1), 10, 2_000)    # +0
+            at(today, 8, 5_000)                         # +3,000 today
+            await db.commit()
+    run(snapshots())
+
+    created = run(goals.create_goal(goals.GoalIn(social_account_id=acct_id, target=10_000, starts_on=start,
+                                                 timezone="Asia/Kolkata"), p))
+    assert [d["views"] for d in created["daily"]] == [1_000, 0, 3_000]
+    assert created["views"] == 4_000 and created["days_elapsed"] == 3 and created["status"] == "on_track"
+    assert [g["id"] for g in run(goals.list_goals(p))] == [created["id"]]
+
+    other_ws = Principal(user_id=uuid.uuid4(), clerk_user_id="u", session_id=None, workspace_id=uuid.uuid4(),
+                         role="editor")
+    for call, status in ((lambda: goals.create_goal(goals.GoalIn(social_account_id=acct_id, starts_on=start), other_ws), 400),
+                         (lambda: goals.delete_goal(uuid.UUID(created["id"]), other_ws), 404),
+                         (lambda: goals.create_goal(goals.GoalIn(social_account_id=acct_id, starts_on=date(2020, 1, 1)), p), 400)):
+        with pytest.raises(HTTPException) as e:
+            run(call())
+        assert e.value.status_code == status
+    run(goals.delete_goal(uuid.UUID(created["id"]), p))
+    assert run(goals.list_goals(p)) == []
+
+
+def test_scheduler_claims_each_due_job_once():
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    _, acct_id, _, item_id = run(_seed())
+    now = datetime.now(UTC)
+
+    async def jobs():
+        async with SessionLocal() as db:
+            for key, when, status in (("due", now - timedelta(minutes=1), "queued"),
+                                      ("later", now + timedelta(hours=2), "queued"),
+                                      ("done", now - timedelta(hours=1), "published")):
+                db.add(m.PublishJob(content_item_id=item_id, social_account_id=acct_id, platform="facebook",
+                                    idempotency_key=f"{item_id}:{key}", scheduled_for=when, status=status,
+                                    request={"k": key}))
+            await db.commit()
+    run(jobs())
+
+    async def claim_twice_concurrently():
+        return await asyncio.gather(repo.claim_due_jobs(), repo.claim_due_jobs())
+    a, b = run(claim_twice_concurrently())
+    assert len(a) + len(b) == 1  # SKIP LOCKED: the due job goes to exactly one dispatcher
+    assert run(repo.claim_due_jobs()) == []
+
+
+def test_text_posts_in_approvals_and_assets_replaced(monkeypatch):
+    from app.agents.schemas import RenderedAsset
+    from app.api.deps import Principal
+    from app.api.routes import runs
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    ws_id, _, _, item_id = run(_seed())  # seed item already has one video asset
+
+    async def add_text_item():
+        async with SessionLocal() as db:
+            run_row = (await db.execute(m.ContentItem.__table__.select().where(m.ContentItem.id == item_id))).first()
+            t = m.ContentItem(run_id=run_row.run_id, idea={"working_title": "Q"}, format="text",
+                              script={"title": "Q", "caption": "What would you ask an astronaut?"},
+                              status="awaiting_approval")
+            db.add(t)
+            await db.commit()
+            return t.id
+    text_id = run(add_text_item())
+    # re-rendering the video (a revision) must not duplicate its approval card
+    run(repo.save_asset(str(item_id), RenderedAsset(media_type="video", media_s3_key="renders/x/final.mp4",
+                                                    thumbnail_s3_key="renders/x/thumb.jpg")))
+    monkeypatch.setattr(runs, "presigned_get_url", lambda key, expires_s: f"https://s3.test/{key}")
+    p = Principal(user_id=uuid.uuid4(), clerk_user_id="u", session_id=None, workspace_id=ws_id, role="viewer")
+    pending = {x["id"]: x for x in run(runs.pending_approvals(p))}
+    assert set(pending) == {str(item_id), str(text_id)}
+    assert pending[str(text_id)]["media_type"] == "none" and pending[str(text_id)]["preview_url"] is None
+    assert pending[str(text_id)]["format"] == "text" and pending[str(item_id)]["media_type"] == "video"

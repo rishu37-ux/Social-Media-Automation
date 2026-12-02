@@ -7,6 +7,7 @@ from app.agents.schemas import (
     ContentPlan,
     PublishPlan,
     RenderedAsset,
+    StaticPost,
     VideoScript,
 )
 
@@ -18,7 +19,7 @@ class ItemState(TypedDict, total=False):
     content_item_id: str
     brief: ChannelBrief
     idea: ContentIdea
-    script: VideoScript
+    script: VideoScript | StaticPost
     asset: RenderedAsset
     review: Literal["approved", "rejected", "revise"]
     review_notes: str

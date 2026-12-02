@@ -1,18 +1,22 @@
 """Word-level burned-in captions as an ASS subtitle file."""
+from app.pipeline.fonts import font_family
 from app.pipeline.tts import Word
 
-ASS_HEADER = """[Script Info]
+_HEADER = """[Script Info]
 ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
+PlayResX: {w}
+PlayResY: {h}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,Montserrat ExtraBold,92,&H00FFFFFF,&H0000FFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,5,80,80,760,1
+Style: Cap,{font},{size},&H00FFFFFF,&H0000FFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,{align},80,80,{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
+# Vertical: big captions in the middle of the frame. Landscape: subtitle-style at the bottom.
+VERTICAL = dict(w=1080, h=1920, size=92, align=5, margin_v=760)
+LANDSCAPE = dict(w=1920, h=1080, size=64, align=2, margin_v=90)
 
 
 def _ts(t: float) -> str:
@@ -21,8 +25,9 @@ def _ts(t: float) -> str:
     return f"{int(h)}:{int(m):02d}:{s:05.2f}"
 
 
-def build_ass(words: list[Word], out_path: str, group: int = 3) -> str:
-    lines = [ASS_HEADER]
+def build_ass(words: list[Word], out_path: str, group: int = 3, landscape: bool = False) -> str:
+    font = font_family(" ".join(w.text for w in words))
+    lines = [_HEADER.format(font=font, **(LANDSCAPE if landscape else VERTICAL))]
     for i in range(0, len(words), group):
         chunk = words[i : i + group]
         text = " ".join(w.text for w in chunk).upper().replace("{", "").replace("}", "")

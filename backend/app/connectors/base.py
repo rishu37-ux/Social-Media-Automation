@@ -4,13 +4,16 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel
 
+from app.agents.schemas import PostFormat
+
 if TYPE_CHECKING:
     from app.db.models import SocialAccount
 
 
 class PublishRequest(BaseModel):
     idempotency_key: str
-    video_s3_key: str
+    format: PostFormat = PostFormat.REEL
+    media_s3_key: str | None = None  # mp4 for reels/videos, jpg for photos/stories, None for text
     thumbnail_s3_key: str | None = None
     title: str
     caption: str
@@ -27,6 +30,11 @@ class PublishResult(BaseModel):
 
 class PlatformConnector(ABC):
     supports_native_scheduling: bool = False
+    formats: frozenset[PostFormat] = frozenset({PostFormat.REEL})
+
+    def schedules_natively(self, fmt: PostFormat, publish_at: datetime) -> bool:
+        """True if the platform itself can hold this post until publish_at."""
+        return self.supports_native_scheduling
 
     def __init__(self, account: "SocialAccount"):
         self.account = account
@@ -35,7 +43,8 @@ class PlatformConnector(ABC):
     async def publish(self, req: PublishRequest) -> PublishResult: ...
 
     @abstractmethod
-    async def fetch_metrics(self, remote_id: str) -> dict[str, float]: ...
+    async def fetch_metrics(self, remote_id: str, fmt: PostFormat = PostFormat.REEL) -> dict[str, float]:
+        """Latest lifetime metrics for a post. Must include a "views" key when the platform reports one."""
 
 
 class PlatformError(RuntimeError):
@@ -45,12 +54,12 @@ class PlatformError(RuntimeError):
 
 
 def get_connector(platform, account) -> PlatformConnector:
-    from app.connectors.facebook import FacebookReelsConnector
+    from app.connectors.facebook import FacebookConnector
     from app.connectors.instagram import InstagramReelsConnector
     from app.connectors.youtube import YouTubeConnector
 
     return {
         "youtube": YouTubeConnector,
         "instagram": InstagramReelsConnector,
-        "facebook": FacebookReelsConnector,
+        "facebook": FacebookConnector,
     }[str(platform)](account)

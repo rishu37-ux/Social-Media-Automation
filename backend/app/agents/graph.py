@@ -19,24 +19,33 @@ from app.agents.state import ItemState, StrategyState
 from app.agents.strategist import strategist_node
 from app.db import repo
 from app.pipeline.composer import render_video
+from app.pipeline.images import render_image
 
 MAX_REVISIONS = 2
 
 # Pydantic models stored in graph state must be allow-listed for checkpoint
 # deserialization (LangGraph blocks unknown types by default).
 _STATE_TYPES = (schemas.ChannelBrief, schemas.ContentIdea, schemas.ContentPlan, schemas.Scene,
-                schemas.VideoScript, schemas.PlatformPost, schemas.PublishPlan, schemas.RenderedAsset,
-                schemas.Platform)
+                schemas.VideoScript, schemas.StaticPost, schemas.PlatformPost, schemas.PublishPlan,
+                schemas.RenderedAsset, schemas.Platform, schemas.PostFormat)
 CHECKPOINT_SERDE = JsonPlusSerializer(allowed_msgpack_modules=[(t.__module__, t.__name__) for t in _STATE_TYPES])
 
 
 async def render_node(state: ItemState) -> dict:
     await repo.save_script(state["content_item_id"], state["script"].model_dump(mode="json"))
     await repo.set_item_status(state["content_item_id"], "rendering")
-    # CPU-heavy FFmpeg work runs in a thread; the graph itself runs on the
+    item_id, fmt = state["content_item_id"], state["idea"].format
+    # CPU-heavy FFmpeg/Pillow work runs in a thread; the graph itself runs on the
     # dedicated `agents` Celery queue, renders scale via worker concurrency.
-    asset = await asyncio.to_thread(render_video, state["content_item_id"], state["script"], state["brief"])
-    await repo.save_asset(state["content_item_id"], asset)
+    if fmt in schemas.VIDEO_FORMATS:
+        asset = await asyncio.to_thread(render_video, item_id, state["script"], state["brief"],
+                                        fmt == schemas.PostFormat.VIDEO)
+    elif fmt == schemas.PostFormat.TEXT:
+        asset = schemas.RenderedAsset(media_type="none")
+    else:
+        asset = await asyncio.to_thread(render_image, item_id, state["script"], fmt)
+    if asset.media_s3_key:
+        await repo.save_asset(item_id, asset)
     return {"asset": asset}
 
 
@@ -50,7 +59,8 @@ async def human_review_node(state: ItemState) -> dict:
         {
             "content_item_id": state["content_item_id"],
             "script": state["script"].model_dump(mode="json"),
-            "video_s3_key": state["asset"].video_s3_key,
+            "format": state["idea"].format.value,
+            "media_s3_key": state["asset"].media_s3_key,
         }
     )
     return {"review": decision["decision"], "review_notes": decision.get("notes", "")}

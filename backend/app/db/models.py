@@ -1,7 +1,22 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, MetaData, String, Text, UniqueConstraint, func, text
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -88,6 +103,7 @@ class ContentItem(Base):
     id: Mapped[uuid.UUID] = _id()
     run_id: Mapped[uuid.UUID] = _fk("agent_runs.id", index=True)
     idea: Mapped[dict]
+    format: Mapped[str] = mapped_column(String(10), default="reel", server_default="reel")  # PostFormat
     script: Mapped[dict | None]
     status: Mapped[str] = mapped_column(String(30), default="drafting", server_default="drafting")
     # drafting | rendering | awaiting_approval | approved | rejected | publishing | done | failed
@@ -108,6 +124,7 @@ class MediaAsset(Base):
 
 class PublishJob(Base):
     __tablename__ = "publish_jobs"
+    __table_args__ = (Index("ix_publish_jobs_due", "status", "scheduled_for"),)  # scheduler's due-job scan
     id: Mapped[uuid.UUID] = _id()
     content_item_id: Mapped[uuid.UUID] = _fk("content_items.id", index=True)
     # Deleting an account row purges its publish history; to disconnect an
@@ -119,7 +136,24 @@ class PublishJob(Base):
     remote_post_id: Mapped[str | None] = mapped_column(String(100))
     permalink: Mapped[str | None] = mapped_column(String(500))
     status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    # pending | queued (waiting for our scheduler) | publishing | scheduled | published | error
     error: Mapped[str | None] = mapped_column(Text)
+    # The PublishRequest to send when our scheduler (not the platform) publishes at scheduled_for.
+    request: Mapped[dict | None]
+
+
+class Goal(Base):
+    """A views target for one social account over a window of days (e.g. 1,000,000 in 30 days)."""
+    __tablename__ = "goals"
+    id: Mapped[uuid.UUID] = _id()
+    workspace_id: Mapped[uuid.UUID] = _fk("workspaces.id", index=True)
+    social_account_id: Mapped[uuid.UUID] = _fk("social_accounts.id")
+    metric: Mapped[str] = mapped_column(String(20), default="views", server_default="views")
+    target: Mapped[int] = mapped_column(BigInteger)
+    starts_on: Mapped[date] = mapped_column(Date)
+    days: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC", server_default="UTC")  # IANA name
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class PostMetric(Base):

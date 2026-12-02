@@ -28,13 +28,22 @@ async def set_item_status(item_id: str, status: str) -> None:
         await db.commit()
 
 
-async def get_or_create_user(clerk_user_id: str) -> uuid.UUID:
+async def get_or_create_user_with_role(clerk_user_id: str) -> tuple[uuid.UUID, bool]:
+    """(user id, is_admin). The first user of a fresh installation becomes its admin."""
     async with SessionLocal() as db:
         await db.execute(insert(User).values(clerk_user_id=clerk_user_id)
                          .on_conflict_do_nothing(index_elements=["clerk_user_id"]))
         user_id = (await db.execute(select(User.id).where(User.clerk_user_id == clerk_user_id))).scalar_one()
+        await db.execute(text(
+            "UPDATE users SET is_admin = true WHERE id = :id AND NOT EXISTS (SELECT 1 FROM users WHERE is_admin)"
+        ), {"id": user_id})
+        is_admin = (await db.execute(select(User.is_admin).where(User.id == user_id))).scalar_one()
         await db.commit()
-        return user_id
+        return user_id, is_admin
+
+
+async def get_or_create_user(clerk_user_id: str) -> uuid.UUID:
+    return (await get_or_create_user_with_role(clerk_user_id))[0]
 
 
 async def get_role(user_id: uuid.UUID, workspace_id: uuid.UUID) -> str | None:

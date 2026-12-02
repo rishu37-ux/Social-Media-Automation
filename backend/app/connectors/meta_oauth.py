@@ -4,6 +4,7 @@ from urllib.parse import urlencode
 import httpx
 
 from app.core.config import get_settings
+from app.core.integrations import setting
 
 SCOPES = [
     "pages_show_list",
@@ -24,7 +25,7 @@ def graph_url(path: str) -> str:
 def authorize_url(state: str) -> str:
     s = get_settings()
     params = {
-        "client_id": s.meta_app_id,
+        "client_id": setting("meta_app_id"),
         "redirect_uri": f"{s.public_base_url}/api/accounts/meta/callback",
         "state": state,  # CSRF token, verified in the callback
         "scope": ",".join(SCOPES),
@@ -38,8 +39,8 @@ async def exchange_code(code: str) -> list[dict]:
     s = get_settings()
     async with httpx.AsyncClient(timeout=30) as http:
         r = await http.get(graph_url("oauth/access_token"), params={
-            "client_id": s.meta_app_id,
-            "client_secret": s.meta_app_secret,
+            "client_id": setting("meta_app_id"),
+            "client_secret": setting("meta_app_secret"),
             "redirect_uri": f"{s.public_base_url}/api/accounts/meta/callback",
             "code": code,
         })
@@ -49,8 +50,8 @@ async def exchange_code(code: str) -> list[dict]:
         # Short-lived -> long-lived user token (~60 days)
         r = await http.get(graph_url("oauth/access_token"), params={
             "grant_type": "fb_exchange_token",
-            "client_id": s.meta_app_id,
-            "client_secret": s.meta_app_secret,
+            "client_id": setting("meta_app_id"),
+            "client_secret": setting("meta_app_secret"),
             "fb_exchange_token": short_token,
         })
         r.raise_for_status()

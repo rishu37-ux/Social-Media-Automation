@@ -1,5 +1,4 @@
-"""Music catalog tool: licence filtering and the add flow, against a fake Commons API."""
-import json
+"""Music library: licence filtering and the Commons flow, against a fake Commons API."""
 import shutil
 import subprocess
 
@@ -53,23 +52,26 @@ def client_for(licence, audio=b""):
     return httpx.Client(transport=httpx.MockTransport(handler)), downloads
 
 
-def test_add_cc_by_track_with_credit(tmp_path, ogg):
-    catalog = tmp_path / "catalog.json"
-    catalog.write_text(json.dumps([{"file": "music/example.mp3", "mood": "calm", "duration_s": 150,
-                                    "license": "Replace with the exact licence"}]))
+def test_commons_cc_by_track_with_credit(tmp_path, ogg):
     client, downloads = client_for("CC BY 4.0", ogg)
-    entry = ms.add("Calm Piano.ogg", "calm", client=client, catalog=catalog, track_dir=tmp_path / "tracks")
-    assert entry["file"] == "music/calm-piano.mp3" and 2.5 < entry["duration_s"] < 3.5
-    assert entry["artist"] == "Jane Composer" and entry["license"].startswith("CC BY 4.0")
-    assert entry["attribution"].startswith('Music: "Calm Piano" by Jane Composer, CC BY 4.0')
-    assert (tmp_path / "tracks" / "calm-piano.mp3").exists()
-    assert [e["file"] for e in json.loads(catalog.read_text())] == ["music/calm-piano.mp3"]  # placeholder dropped
+    fields, mp3 = ms.commons_track("Calm Piano.ogg", "calm", client, tmp_path)
+    assert mp3.exists() and 2.5 < fields["duration_s"] < 3.5
+    assert fields["artist"] == "Jane Composer" and fields["license"].startswith("CC BY 4.0")
+    assert fields["attribution"].startswith('Music: "Calm Piano" by Jane Composer, CC BY 4.0')
+    assert fields["source_page"] == "https://commons.wikimedia.org/wiki/File:Calm_Piano.ogg"
 
 
 def test_rejected_licence_downloads_nothing(tmp_path):
-    catalog = tmp_path / "catalog.json"
-    catalog.write_text("[]")
     client, downloads = client_for("CC BY-SA 4.0")
     with pytest.raises(ms.LicenceRejected):
-        ms.add("Calm Piano.ogg", "calm", client=client, catalog=catalog, track_dir=tmp_path / "tracks")
-    assert downloads == [] and json.loads(catalog.read_text()) == []
+        ms.commons_track("Calm Piano.ogg", "calm", client, tmp_path)
+    assert downloads == []
+
+
+def test_non_audio_upload_rejected(tmp_path):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    bad = tmp_path / "notes.txt"
+    bad.write_text("not audio")
+    with pytest.raises(ValueError):
+        ms.to_mp3(bad, tmp_path / "out.mp3")

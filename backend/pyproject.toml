@@ -24,6 +24,7 @@ dependencies = [
   "pillow>=11",
   "pyjwt[crypto]>=2.10",
   "svix>=1.40",
+  "python-multipart>=0.0.18",  # file uploads (Music page)
 ]
 
 [build-system]

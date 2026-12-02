@@ -11,18 +11,21 @@ import anthropic
 from pydantic import BaseModel
 
 from app.core.config import get_settings
+from app.core.integrations import setting
 
 T = TypeVar("T", bound=BaseModel)
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
-_client: anthropic.AsyncAnthropic | None = None
+_clients: dict[str | None, anthropic.AsyncAnthropic] = {}
 
 
 def client() -> anthropic.AsyncAnthropic:
-    global _client
-    if _client is None:
-        _client = anthropic.AsyncAnthropic(max_retries=4)
-    return _client
+    """One client per API key, so a key changed on the Setup page takes effect without a restart."""
+    key = setting("anthropic_api_key")
+    if key not in _clients:
+        # api_key=None lets the SDK use its own credential chain (ANTHROPIC_API_KEY, profiles)
+        _clients[key] = anthropic.AsyncAnthropic(api_key=key, max_retries=4)
+    return _clients[key]
 
 
 class LLMRefusal(RuntimeError):

@@ -1,40 +1,34 @@
-"""Add background-music tracks to the catalog from Wikimedia Commons, with their licence.
+"""Add background music to the library (music_tracks table + S3), always with its licence.
 
-Commons stores machine-readable licence data for every file, so the licence in
-our catalog comes from the source, not from someone typing it in. Only licences
-that are safe for commercial videos on Facebook, Instagram and YouTube are
-accepted:
+Two ways in, both used by the Music page (api/routes/music.py):
+- Wikimedia Commons: the licence is read from the file's Commons metadata. Only
+  licences safe for commercial videos on Facebook, Instagram and YouTube pass:
+    accepted: public domain, CC0, CC BY (any version)  -> CC BY credit goes into captions
+    rejected: NC (non-commercial), ND (no derivatives: setting music to video is a
+              derivative), SA/copyleft (the whole video would inherit the licence)
+- Your own file (e.g. from a paid library): you state the licence; it must not be empty.
 
-  accepted: public domain, CC0, CC BY (any version)  -> credit added to captions for CC BY
-  rejected: NC (non-commercial), ND (no derivatives: syncing to video is a derivative),
-            SA (share-alike: the whole video would have to be CC BY-SA), anything else
-
-Usage (from backend/):
-  python -m app.pipeline.music_sync add "File:Some track.ogg" --mood calm
-  python -m app.pipeline.music_sync upload          # push the MP3s to S3
-
-`add` downloads the file, converts it to a loudness-normalized 192 kbps MP3 in
-assets/music/tracks/ (not committed: see .gitignore), measures its duration and
-appends a catalog entry. `upload` copies those MP3s to S3 at each entry's "file" key.
-YouTube Content ID can still wrongly claim free music; the catalog keeps the
+Every track is converted to a loudness-normalized 192 kbps MP3 before upload.
+YouTube Content ID can still wrongly claim free music; the library keeps the
 source page so a claim can be disputed with proof.
+
+Command line (from backend/, with the database configured):
+  python -m app.pipeline.music_sync add "File:Some track.ogg" --mood calm
 """
 import argparse
+import asyncio
 import html
-import json
 import re
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 
 import httpx
 
-from app.pipeline.music import CATALOG
-
 API = "https://commons.wikimedia.org/w/api.php"
 # Generic client name: no project or personal details in requests to outside services.
 HEADERS = {"User-Agent": "social-studio-music-sync/0.1"}
-TRACK_DIR = CATALOG.parent / "tracks"
 MOODS = ("calm", "uplifting", "dramatic", "mysterious", "energetic", "lofi")
 
 
@@ -81,94 +75,86 @@ def fetch_metadata(title: str, client: httpx.Client) -> dict:
     return {"url": info["url"], "mime": info["mime"], "page": page["title"], **meta}
 
 
-def catalog_entry(title: str, meta: dict, mood: str, duration_s: float) -> dict:
-    kind = classify_licence(meta.get("LicenseShortName", ""))
-    name = meta.get("ObjectName") or title.removeprefix("File:").rsplit(".", 1)[0]
-    artist = meta.get("Artist") or "Unknown artist"
-    licence = meta["LicenseShortName"]
-    licence_url = meta.get("LicenseUrl", "")
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60]
-    source_page = "https://commons.wikimedia.org/wiki/" + meta["page"].replace(" ", "_")
-    return {
-        "file": f"music/{slug}.mp3",
-        "title": name,
-        "artist": artist,
-        "mood": mood,
-        "duration_s": round(duration_s, 1),
-        "source": "Wikimedia Commons",
-        "source_page": source_page,
-        "license": f"{licence} ({licence_url})" if licence_url else licence,
-        # CC BY needs a credit; the Publisher puts it in every caption.
-        "attribution": (f'Music: "{name}" by {artist}, {licence}' + (f" {licence_url}" if licence_url else ""))
-                       if kind == "attribution" else None,
-    }
-
-
 def to_mp3(src: Path, dst: Path) -> float:
+    """Convert any audio file to MP3 and return its duration. Fails for files that aren't audio."""
     dst.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-vn", "-af", "loudnorm=I=-16:TP=-1.5",
-                    "-ar", "44100", "-b:a", "192k", str(dst)], check=True)
+    result = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-vn",
+                             "-af", "loudnorm=I=-16:TP=-1.5", "-ar", "44100", "-b:a", "192k", str(dst)],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        raise ValueError("That file couldn't be read as audio")
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(dst)],
                          capture_output=True, text=True, check=True)
     return float(out.stdout.strip())
 
 
-def add(title: str, mood: str, client: httpx.Client | None = None, catalog: Path = CATALOG,
-        track_dir: Path = TRACK_DIR) -> dict:
+def commons_track(title: str, mood: str, client: httpx.Client, workdir: Path) -> tuple[dict, Path]:
+    """Fetch a Commons audio file, check its licence, convert it. Returns (track fields, local mp3)."""
     if mood not in MOODS:
         raise ValueError(f"mood must be one of {MOODS}")
+    title = title.strip()
     title = title if title.startswith("File:") else f"File:{title}"
-    own = client is None
-    client = client or httpx.Client(follow_redirects=True)
-    try:
-        meta = fetch_metadata(title, client)
-        classify_licence(meta.get("LicenseShortName", ""))  # reject before downloading anything
-        with tempfile.TemporaryDirectory() as tmp:
-            raw = Path(tmp) / "source"
-            with client.stream("GET", meta["url"], headers=HEADERS, timeout=120) as r:
-                r.raise_for_status()
-                with open(raw, "wb") as f:
-                    for chunk in r.iter_bytes():
-                        f.write(chunk)
-            entry = catalog_entry(title, meta, mood, 0)
-            entry["duration_s"] = round(to_mp3(raw, track_dir / Path(entry["file"]).name), 1)
-    finally:
-        if own:
-            client.close()
+    meta = fetch_metadata(title, client)
+    kind = classify_licence(meta.get("LicenseShortName", ""))  # reject before downloading anything
+    raw = workdir / "source"
+    with client.stream("GET", meta["url"], headers=HEADERS, timeout=120) as r:
+        r.raise_for_status()
+        with open(raw, "wb") as f:
+            for chunk in r.iter_bytes():
+                f.write(chunk)
+    mp3 = workdir / "track.mp3"
+    duration = to_mp3(raw, mp3)
 
-    entries = [e for e in json.loads(catalog.read_text()) if e.get("file") != entry["file"]
-               and not str(e.get("license", "")).lower().startswith("replace with")]  # drop the placeholder
-    catalog.write_text(json.dumps(entries + [entry], indent=2, ensure_ascii=False) + "\n")
-    return entry
+    name = meta.get("ObjectName") or title.removeprefix("File:").rsplit(".", 1)[0]
+    artist = meta.get("Artist") or None
+    licence, licence_url = meta["LicenseShortName"], meta.get("LicenseUrl", "")
+    return {
+        "title": name,
+        "artist": artist,
+        "mood": mood,
+        "duration_s": round(duration, 1),
+        "source": "Wikimedia Commons",
+        "source_page": "https://commons.wikimedia.org/wiki/" + meta["page"].replace(" ", "_"),
+        "license": f"{licence} ({licence_url})" if licence_url else licence,
+        "attribution": (f'Music: "{name}" by {artist or "unknown artist"}, {licence}'
+                        + (f" {licence_url}" if licence_url else "")) if kind == "attribution" else None,
+    }, mp3
 
 
-def upload(catalog: Path = CATALOG, track_dir: Path = TRACK_DIR) -> list[str]:
+async def save_track(fields: dict, mp3: Path, user_id: uuid.UUID | None = None) -> dict:
+    """Upload the MP3 to S3 and add it to the library."""
+    from app.db.models import MusicTrack
+    from app.db.session import SessionLocal
     from app.pipeline.storage import upload_file
 
-    done = []
-    for e in json.loads(catalog.read_text()):
-        local = track_dir / Path(e["file"]).name
-        if local.exists():
-            upload_file(str(local), e["file"], "audio/mpeg")
-            done.append(e["file"])
-    return done
+    slug = re.sub(r"[^a-z0-9]+", "-", fields["title"].lower()).strip("-")[:50] or "track"
+    key = f"music/{slug}-{uuid.uuid4().hex[:8]}.mp3"
+    await asyncio.to_thread(upload_file, str(mp3), key, "audio/mpeg")
+    async with SessionLocal() as db:
+        track = MusicTrack(s3_key=key, created_by=user_id, **fields)
+        db.add(track)
+        await db.commit()
+        return track_out(track)
+
+
+def track_out(t) -> dict:
+    return {"id": str(t.id), "title": t.title, "artist": t.artist, "mood": t.mood, "duration_s": t.duration_s,
+            "source": t.source, "source_page": t.source_page, "license": t.license, "attribution": t.attribution}
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    a = sub.add_parser("add", help="add a Commons audio file to the catalog")
+    a = sub.add_parser("add", help="add a Wikimedia Commons audio file to the library")
     a.add_argument("title", help='e.g. "File:Some track.ogg"')
     a.add_argument("--mood", required=True, choices=MOODS)
-    sub.add_parser("upload", help="upload catalogued MP3s to S3")
     args = p.parse_args()
-    if args.cmd == "add":
+    with tempfile.TemporaryDirectory() as tmp, httpx.Client(follow_redirects=True) as client:
         try:
-            print(json.dumps(add(args.title, args.mood), indent=2, ensure_ascii=False))
+            fields, mp3 = commons_track(args.title, args.mood, client, Path(tmp))
         except LicenceRejected as exc:
             raise SystemExit(f"Not added: {exc}")
-    else:
-        print("\n".join(upload()) or "nothing to upload")
+        print(asyncio.run(save_track(fields, mp3)))
 
 
 if __name__ == "__main__":

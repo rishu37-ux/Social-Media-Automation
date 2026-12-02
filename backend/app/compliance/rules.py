@@ -183,12 +183,13 @@ def check_post(script, banned_topics: list[str], previous_texts: list[str] = ())
 def check_asset(asset, fmt: str) -> Report:
     """Rendered media: videos must use a music track with a real licence on record."""
     report = Report()
-    if fmt in ("reel", "video"):
+    # Only when a track was actually used; voice-only videos have nothing to license.
+    if fmt in ("reel", "video") and getattr(asset, "music_source", None):
         if not has_licence(getattr(asset, "music_license", None)):
             report.issues.append(Issue(
                 "music_licence", "block",
-                "The background music has no licence on record. Add the track's licence to "
-                "assets/music/catalog.json (or remove the track) before publishing.",
+                "The background music has no licence on record. Remove the track on the Music page "
+                "or add it again with its licence, then send the post back to re-render.",
                 getattr(asset, "music_source", "") or ""))
     return report
 

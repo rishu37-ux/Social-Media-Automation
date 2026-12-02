@@ -503,3 +503,117 @@ def test_rules_report_blocks_approval_and_duplicates_found():
         async with SessionLocal() as db:
             return (await db.get(m.ContentItem, item_id)).status
     assert run(status()) == "awaiting_approval"  # refused before anything changed
+
+
+def test_portal_settings_admin_and_checklist(monkeypatch):
+    from fastapi import HTTPException
+    from sqlalchemy import select, text
+
+    from app.api.deps import AuthUser, Principal, require_admin
+    from app.api.routes import settings as st
+    from app.core import integrations
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    async def reset_admins():
+        async with SessionLocal() as db:
+            await db.execute(text("UPDATE users SET is_admin = false"))
+            await db.execute(text("DELETE FROM app_settings"))
+            await db.commit()
+    run(reset_admins())
+    first, first_admin = run(repo.get_or_create_user_with_role("user_first"))
+    second, second_admin = run(repo.get_or_create_user_with_role("user_second"))
+    assert first_admin is True and second_admin is False
+    assert run(repo.get_or_create_user_with_role("user_first")) == (first, True)  # stays admin
+
+    admin = AuthUser(user_id=first, clerk_user_id="user_first", session_id=None, is_admin=True)
+    with pytest.raises(HTTPException) as e:
+        run(require_admin(AuthUser(user_id=second, clerk_user_id="user_second", session_id=None)))
+    assert e.value.status_code == 403
+
+    monkeypatch.setattr(integrations.get_settings(), "pexels_api_key", "env-pexels-key")
+    integrations.invalidate_cache()
+    view = run(st.update_settings(st.SettingsUpdate(values={"anthropic_api_key": "sk-ant-secret-1234",
+                                                             "s3_bucket": "my-media"}), admin))
+    fields = {f["key"]: f for g in view for f in g["fields"]}
+    assert fields["anthropic_api_key"] == {**fields["anthropic_api_key"], "source": "portal", "preview": "••••1234"}
+    assert fields["s3_bucket"]["preview"] == "my-media"                       # non-secret shown in full
+    assert fields["pexels_api_key"]["source"] == "server"                     # .env fallback
+    assert integrations.setting("anthropic_api_key") == "sk-ant-secret-1234"
+
+    async def stored():
+        async with SessionLocal() as db:
+            return (await db.execute(select(m.AppSetting.encrypted_value)
+                                     .where(m.AppSetting.key == "anthropic_api_key"))).scalar_one()
+    assert "sk-ant" not in run(stored())                                       # encrypted at rest
+
+    run(st.update_settings(st.SettingsUpdate(values={"anthropic_api_key": ""}), admin))  # clear
+    assert integrations.source("anthropic_api_key") in ("none", "server")
+    with pytest.raises(HTTPException):
+        run(st.update_settings(st.SettingsUpdate(values={"not_a_setting": "x"}), admin))
+
+    assert run(st.test_group("anthropic", admin)) == {"ok": False, "message": "No API key saved"} or \
+        integrations.source("anthropic_api_key") == "server"
+    assert run(st.test_group("google", admin))["ok"] is False
+
+    ws = uuid.UUID(run(repo.create_workspace(first, "Setup ws"))["id"])
+    p = Principal(user_id=first, clerk_user_id="user_first", session_id=None, workspace_id=ws, role="owner",
+                  is_admin=True)
+    checklist = run(st.setup_checklist(p))
+    steps = {s["id"]: s for s in checklist["steps"]}
+    assert steps["pexels"]["done"] is True and steps["facebook"]["done"] is False and steps["music"]["optional"]
+    assert checklist["redirect_urls"]["meta"].endswith("/api/accounts/meta/callback") and checklist["is_admin"]
+    run(reset_admins())
+    integrations.invalidate_cache()
+
+
+def test_music_library(monkeypatch, tmp_path):
+    import io
+    import shutil
+    import subprocess
+
+    from fastapi import HTTPException
+    from starlette.datastructures import UploadFile
+
+    from app.api.deps import AuthUser
+    from app.api.routes import music as music_api
+    from app.pipeline import music, storage
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    uploaded, deleted = [], []
+    monkeypatch.setattr(storage, "upload_file", lambda path, key, ct: uploaded.append(key) or key)
+    monkeypatch.setattr(storage, "delete_object", lambda key: deleted.append(key))
+    from app.db import repo
+    admin_id = run(repo.get_or_create_user("user_music_admin"))
+    admin = AuthUser(user_id=admin_id, clerk_user_id="user_music_admin", session_id=None, is_admin=True)
+
+    src = tmp_path / "tone.wav"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=4",
+                    str(src)], check=True)
+
+    def upload(**kw):
+        f = UploadFile(file=io.BytesIO(src.read_bytes()), filename="tone.wav")
+        args = dict(file=f, title="Night Drive", mood="calm", source="Epidemic Sound",
+                    license="Epidemic Sound Personal licence #12345", artist="", attribution="", source_page="",
+                    user=admin) | kw
+        return run(music_api.upload_track(**args))
+
+    with pytest.raises(HTTPException) as e:
+        upload(license="")
+    assert e.value.status_code == 400 and uploaded == []
+    with pytest.raises(HTTPException):
+        upload(mood="sad")
+
+    track = upload()
+    assert track["title"] == "Night Drive" and 3.5 < track["duration_s"] < 4.5 and uploaded[0].startswith("music/night-drive-")
+    listed = run(music_api.list_tracks(admin))
+    assert [t["id"] for t in listed] == [track["id"]]
+
+    picked = music.pick_track("calm", 2)
+    assert picked.file == uploaded[0] and picked.license.startswith("Epidemic Sound")
+
+    run(music_api.delete_track(__import__("uuid").UUID(track["id"]), admin))
+    assert deleted == uploaded and run(music_api.list_tracks(admin)) == []
+    assert music.pick_track("calm", 2) is None  # empty library: voice-only videos

@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 
 import httpx
 
-from app.core.config import get_settings
+from app.core.integrations import setting
 
 
 class VisualProvider(ABC):
@@ -22,7 +22,7 @@ class PexelsStock(VisualProvider):
     def clip_for_scene(self, prompt, keywords, seconds, out_path, orientation="portrait"):
         r = httpx.get(
             self.URL,
-            headers={"Authorization": get_settings().pexels_api_key or ""},
+            headers={"Authorization": setting("pexels_api_key") or ""},
             params={"query": " ".join(keywords), "orientation": orientation, "size": "medium", "per_page": 10},
             timeout=30,
         )

@@ -7,7 +7,7 @@ import httpx
 from PIL import Image, ImageDraw
 
 from app.agents.schemas import PostFormat, RenderedAsset, StaticPost
-from app.core.config import get_settings
+from app.core.integrations import setting
 from app.pipeline.composer import wrap_text
 from app.pipeline.fonts import bold_font
 from app.pipeline.storage import upload_file
@@ -22,7 +22,7 @@ def find_stock_photo(keywords: list[str], orientation: str, out_path: str) -> tu
     """Pexels Photos API (free for commercial use). Returns (local_path, attribution)."""
     r = httpx.get(
         "https://api.pexels.com/v1/search",
-        headers={"Authorization": get_settings().pexels_api_key or ""},
+        headers={"Authorization": setting("pexels_api_key") or ""},
         params={"query": " ".join(keywords), "orientation": orientation, "per_page": 10},
         timeout=30,
     )

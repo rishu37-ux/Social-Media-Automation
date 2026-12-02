@@ -12,6 +12,7 @@ from googleapiclient.http import MediaFileUpload
 
 from app.connectors.base import PlatformConnector, PublishRequest, PublishResult
 from app.core.config import get_settings
+from app.core.integrations import setting
 from app.core.security import decrypt_secret
 from app.pipeline.storage import download_to
 
@@ -24,10 +25,9 @@ CATEGORY_EDUCATION = "27"
 
 
 def _client_config() -> dict:
-    s = get_settings()
     return {"web": {
-        "client_id": s.google_client_id,
-        "client_secret": s.google_client_secret,
+        "client_id": setting("google_client_id") or "",
+        "client_secret": setting("google_client_secret") or "",
         "auth_uri": "https://accounts.google.com/o/oauth2/auth",
         "token_uri": "https://oauth2.googleapis.com/token",
     }}

@@ -379,7 +379,6 @@ Social-Media-Automation/
 │               ├── accounts/page.tsx   # connected accounts + OAuth connect
 │               ├── approvals/page.tsx  # review queue (9:16 preview, approve/revise/reject)
 │               └── analytics/page.tsx  # views goal tracker + views by platform
-└── assets/music/catalog.json       # licensed track metadata
 ```
 
 ---

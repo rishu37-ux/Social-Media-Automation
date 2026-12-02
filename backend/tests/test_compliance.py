@@ -105,6 +105,7 @@ def test_music_licence(licence, ok):
     asset = RenderedAsset(media_type="video", media_s3_key="v", music_license=licence, music_source="lib")
     assert check_asset(asset, "reel").ok is ok
     assert check_asset(RenderedAsset(media_type="image", media_s3_key="i"), "photo").ok  # no music in images
+    assert check_asset(RenderedAsset(media_type="video", media_s3_key="v"), "reel").ok    # voice-only video
 
 
 def test_platform_limits():

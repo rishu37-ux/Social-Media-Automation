@@ -104,4 +104,4 @@ class RenderedAsset(BaseModel):
     duration_s: float = 0
     attributions: list[str] = []
     music_source: str | None = None   # which track/library the background music came from
-    music_license: str | None = None  # its licence, as recorded in the music catalog
+    music_license: str | None = None  # its licence, as recorded in the music library

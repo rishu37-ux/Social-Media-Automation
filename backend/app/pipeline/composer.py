@@ -1,4 +1,4 @@
-"""Assemble a 1080x1920 vertical video: b-roll + voiceover + ducked music + captions."""
+"""Assemble a video: b-roll + voiceover + ducked music (if the library has any) + captions."""
 import logging
 import subprocess
 import tempfile
@@ -47,20 +47,27 @@ def normalize_clip(src: str, dst: str, seconds: float, size: tuple[int, int] = V
         "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", dst)
 
 
-def compose(clips: list[str], voice: str, music: str, ass: str, duration: float, out: str, workdir: Path) -> None:
+def compose(clips: list[str], voice: str, music: str | None, ass: str, duration: float, out: str,
+            workdir: Path) -> None:
+    """music=None renders the voiceover alone (empty music library)."""
     concat_list = workdir / "concat.txt"
     concat_list.write_text("".join(f"file '{c}'\n" for c in clips))
-    filter_complex = (
-        f"[0:v]subtitles='{ass}'[v];"
-        "[1:a]asplit=2[vo1][vo2];"
-        "[2:a]volume=0.30[m];"
-        "[m][vo1]sidechaincompress=threshold=0.05:ratio=8:attack=20:release=400[duck];"
-        "[vo2][duck]amix=inputs=2:duration=first:normalize=0,"
-        "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
-    )
+    if music:
+        filter_complex = (
+            f"[0:v]subtitles='{ass}'[v];"
+            "[1:a]asplit=2[vo1][vo2];"
+            "[2:a]volume=0.30[m];"
+            "[m][vo1]sidechaincompress=threshold=0.05:ratio=8:attack=20:release=400[duck];"
+            "[vo2][duck]amix=inputs=2:duration=first:normalize=0,"
+            "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
+        )
+        music_input = ["-stream_loop", "-1", "-i", music]
+    else:
+        filter_complex = f"[0:v]subtitles='{ass}'[v];[1:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
+        music_input = []
     _ff("-f", "concat", "-safe", "0", "-i", str(concat_list),
         "-i", voice,
-        "-stream_loop", "-1", "-i", music,
+        *music_input,
         "-filter_complex", filter_complex,
         "-map", "[v]", "-map", "[a]", "-t", f"{duration:.3f}",
         "-c:v", "libx264", "-profile:v", "high", "-preset", "medium", "-crf", "19", "-r", str(FPS),
@@ -113,9 +120,9 @@ def render_video(content_item_id: str, script: VideoScript, brief: ChannelBrief,
             normalize_clip(raw, norm, end - start, size)
             clips.append(norm)
 
-        track = pick_track(script.music_mood, duration)
-        music = download_to(track.file, str(work / "music.mp3"))
-        if track.attribution:
+        track = pick_track(script.music_mood, duration)  # None: empty library, voice only
+        music = download_to(track.file, str(work / "music.mp3")) if track else None
+        if track and track.attribution:
             attributions.append(track.attribution)
 
         ass = build_ass(vo.words, str(work / "captions.ass"), landscape=landscape)
@@ -134,6 +141,6 @@ def render_video(content_item_id: str, script: VideoScript, brief: ChannelBrief,
             thumbnail_s3_key=f"{prefix}/thumb.jpg",
             duration_s=duration,
             attributions=sorted(set(attributions)),
-            music_source=track.file,
-            music_license=track.license,
+            music_source=track.file if track else None,
+            music_license=track.license if track else None,
         )

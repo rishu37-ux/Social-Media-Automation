@@ -192,6 +192,7 @@ def test_unlicensed_music_blocks_after_render(monkeypatch):
     stub_repo(monkeypatch, auto_publish=True)
     monkeypatch.setattr(G, "creator_node", creator)
     monkeypatch.setattr(G, "render_video", lambda *a: RenderedAsset(media_type="video", media_s3_key="v",
+                                                                    music_source="music/old-track.mp3",
                                                                     music_license="Replace with the licence"))
     graph = G.build_item_graph().compile(checkpointer=InMemorySaver(serde=G.CHECKPOINT_SERDE))
     r = _run(graph, "music-1", idea=_idea("reel"))

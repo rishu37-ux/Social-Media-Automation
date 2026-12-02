@@ -28,9 +28,10 @@ class AuthUser:
     user_id: uuid.UUID
     clerk_user_id: str
     session_id: str | None
+    is_admin: bool = False
 
 
-@dataclass
+@dataclass(kw_only=True)
 class Principal(AuthUser):
     workspace_id: uuid.UUID
     role: str  # owner | editor | viewer
@@ -76,8 +77,8 @@ async def current_user(creds: HTTPAuthorizationCredentials | None = Depends(bear
     if creds is None or creds.scheme.lower() != "bearer":
         raise HTTPException(401, "missing bearer token", headers={"WWW-Authenticate": "Bearer"})
     claims = await verify_clerk_token(creds.credentials)
-    user_id = await repo.get_or_create_user(claims["sub"])
-    return AuthUser(user_id=user_id, clerk_user_id=claims["sub"], session_id=claims.get("sid"))
+    user_id, is_admin = await repo.get_or_create_user_with_role(claims["sub"])
+    return AuthUser(user_id=user_id, clerk_user_id=claims["sub"], session_id=claims.get("sid"), is_admin=is_admin)
 
 
 async def current_principal(
@@ -93,6 +94,12 @@ async def current_principal(
         # 404 rather than 403 so workspace ids can't be probed
         raise HTTPException(404, "workspace not found")
     return Principal(**vars(user), workspace_id=workspace_id, role=role)
+
+
+async def require_admin(user: AuthUser = Depends(current_user)) -> AuthUser:
+    if not user.is_admin:
+        raise HTTPException(403, "Only the installation admin can change keys and settings")
+    return user
 
 
 def require_editor(p: Principal) -> Principal:

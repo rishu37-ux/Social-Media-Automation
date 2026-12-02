@@ -64,3 +64,18 @@ def test_compose_produces_vertical_mp4(tmp_path: Path):
     thumb = tmp_path / "t.jpg"
     composer.make_thumbnail(str(out), "Three facts about owls", str(thumb))
     assert thumb.stat().st_size > 0
+
+
+def test_compose_voice_only_when_library_empty(tmp_path: Path):
+    raw = tmp_path / "raw.mp4"
+    _ff("-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=25", "-t", "1", str(raw))
+    clip = tmp_path / "n.mp4"
+    composer.normalize_clip(str(raw), str(clip), 2.0)
+    voice = tmp_path / "v.mp3"
+    _ff("-f", "lavfi", "-i", "sine=frequency=300:duration=2", str(voice))
+    ass = build_ass([Word("hi", 0.1, 0.5)], str(tmp_path / "c.ass"))
+    out = tmp_path / "final.mp4"
+    composer.compose([str(clip)], str(voice), None, ass, 2.0, str(out), tmp_path)
+    probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(out)],
+                                      capture_output=True, text=True, check=True).stdout)
+    assert {s["codec_type"] for s in probe["streams"]} == {"video", "audio"}

@@ -6,7 +6,7 @@ from typing import Protocol
 
 import httpx
 
-from app.core.config import get_settings
+from app.core.integrations import setting
 
 
 @dataclass
@@ -31,11 +31,10 @@ class ElevenLabsTTS:
     BASE = "https://api.elevenlabs.io/v1"
 
     def synthesize(self, text: str, out_path: str, voice_id: str | None = None) -> Voiceover:
-        s = get_settings()
-        voice = voice_id or s.elevenlabs_default_voice_id
+        voice = voice_id or setting("elevenlabs_default_voice_id")
         r = httpx.post(
             f"{self.BASE}/text-to-speech/{voice}/with-timestamps",
-            headers={"xi-api-key": s.elevenlabs_api_key or ""},
+            headers={"xi-api-key": setting("elevenlabs_api_key") or ""},
             json={"text": text, "model_id": "eleven_multilingual_v2", "output_format": "mp3_44100_128"},
             timeout=120,
         )
@@ -90,4 +89,4 @@ def probe_duration(path: str) -> float:
 
 
 def get_tts() -> TTSProvider:
-    return ElevenLabsTTS() if get_settings().elevenlabs_api_key else PiperTTS()
+    return ElevenLabsTTS() if setting("elevenlabs_api_key") else PiperTTS()

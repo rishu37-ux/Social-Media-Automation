@@ -7,6 +7,4 @@ COPY backend/app ./app
 COPY backend/alembic.ini ./
 COPY backend/migrations ./migrations
 RUN pip install --no-cache-dir .
-COPY assets /srv/assets
-ENV MUSIC_CATALOG=/srv/assets/music/catalog.json
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

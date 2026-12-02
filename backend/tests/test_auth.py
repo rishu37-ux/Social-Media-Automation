@@ -72,14 +72,14 @@ def test_hs256_token_is_rejected():
 def test_principal_requires_membership(monkeypatch):
     uid, ws = uuid.uuid4(), uuid.uuid4()
 
-    async def get_or_create_user(clerk_id):
+    async def get_or_create_user_with_role(clerk_id):
         assert clerk_id == "user_abc"
-        return uid
+        return uid, False
 
     async def get_role(user_id, workspace_id):
         return "editor" if (user_id, workspace_id) == (uid, ws) else None
 
-    monkeypatch.setattr(deps.repo, "get_or_create_user", get_or_create_user)
+    monkeypatch.setattr(deps.repo, "get_or_create_user_with_role", get_or_create_user_with_role)
     monkeypatch.setattr(deps.repo, "get_role", get_role)
 
     user = run(deps.current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token())))

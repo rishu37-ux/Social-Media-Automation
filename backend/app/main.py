@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import accounts, analytics, briefs, goals, runs, webhooks, workspaces
+from app.api.routes import accounts, analytics, briefs, goals, music, runs, settings, webhooks, workspaces
 from app.core.config import get_settings
 
 
@@ -18,6 +18,8 @@ def create_app() -> FastAPI:
     app.include_router(runs.router)
     app.include_router(briefs.router)
     app.include_router(goals.router)
+    app.include_router(settings.router)
+    app.include_router(music.router)
     app.include_router(analytics.router)
     app.include_router(workspaces.router)
     app.include_router(webhooks.router)

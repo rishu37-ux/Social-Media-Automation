@@ -53,6 +53,8 @@ class User(Base):
     __tablename__ = "users"
     id: Mapped[uuid.UUID] = _id()
     clerk_user_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    # Installation admin: manages keys on the Setup page. The first user to sign in gets it.
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -141,6 +143,33 @@ class PublishJob(Base):
     error: Mapped[str | None] = mapped_column(Text)
     # The PublishRequest to send when our scheduler (not the platform) publishes at scheduled_for.
     request: Mapped[dict | None]
+
+
+class AppSetting(Base):
+    """Outside-service keys and settings saved from the Setup page (see core/integrations.py)."""
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    encrypted_value: Mapped[str] = mapped_column(Text)  # AES-GCM, core/security.py
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+    updated_by: Mapped[uuid.UUID | None] = _fk("users.id", ondelete="SET NULL")
+
+
+class MusicTrack(Base):
+    """Background music the renderer may use. Every track carries its licence."""
+    __tablename__ = "music_tracks"
+    id: Mapped[uuid.UUID] = _id()
+    s3_key: Mapped[str] = mapped_column(String(300), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    artist: Mapped[str | None] = mapped_column(String(200))
+    mood: Mapped[str] = mapped_column(String(20), index=True)
+    duration_s: Mapped[float] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(200))           # e.g. "Wikimedia Commons", "Epidemic Sound"
+    source_page: Mapped[str | None] = mapped_column(String(500))
+    license: Mapped[str] = mapped_column(Text)
+    attribution: Mapped[str | None] = mapped_column(Text)      # credit added to captions, if the licence needs one
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[uuid.UUID | None] = _fk("users.id", ondelete="SET NULL")
 
 
 class Goal(Base):

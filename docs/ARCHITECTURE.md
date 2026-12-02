@@ -247,8 +247,8 @@ workspaces(id, name)
 users(id, clerk_user_id UNIQUE) / memberships(user_id, workspace_id, role)
 social_accounts(id, workspace_id, platform, external_id, display_name,
                 encrypted_token, token_expires_at, scopes, status)
-channel_briefs(id, workspace_id, niche, audience, tone, cadence_per_week,
-               platforms[], auto_publish bool, voice_id, style_guide)
+channel_briefs(id, workspace_id, brief jsonb, account_ids[], auto_publish,
+               deleted_at)  -- soft delete keeps runs and analytics
 campaigns(id, brief_id, starts_on, ends_on)
 agent_runs(id, campaign_id, langgraph_thread_id, status, started_at, ...)
 content_items(id, run_id, idea jsonb, script jsonb, status, approved_by)
@@ -275,7 +275,7 @@ Social-Media-Automation/
 │   ├── Dockerfile                  # python 3.12 + ffmpeg
 │   ├── pyproject.toml
 │   ├── alembic.ini
-│   ├── migrations/versions/        # 0001 schema, 0002 Timescale hypertable
+│   ├── migrations/versions/        # 0001 schema, 0002 Timescale hypertable, 0003 brief soft delete
 │   ├── tests/                      # render, HITL graph, auth, Postgres integration
 │   └── app/
 │       ├── main.py                 # FastAPI app factory
@@ -318,7 +318,7 @@ Social-Media-Automation/
 │               ├── workspaces.py   # list / create my workspaces
 │               ├── webhooks.py     # Clerk user.deleted (Svix-signed)
 │               ├── accounts.py     # OAuth connect/callback
-│               ├── briefs.py       # list / create channel briefs
+│               ├── briefs.py       # channel briefs: list, create, edit, delete (soft)
 │               ├── runs.py         # runs + pipeline status, approvals, decisions
 │               └── analytics.py    # Timescale daily views
 ├── frontend/
@@ -335,7 +335,7 @@ Social-Media-Automation/
 │           ├── sign-in/, sign-up/  # Clerk hosted components
 │           └── (dashboard)/        # layout wraps pages in WorkspaceGate
 │               ├── runs/page.tsx       # agent pipeline per video, start a run
-│               ├── briefs/page.tsx     # channel briefs: list + create
+│               ├── briefs/page.tsx     # channel briefs: list, create, edit, delete
 │               ├── accounts/page.tsx   # connected accounts + OAuth connect
 │               ├── approvals/page.tsx  # review queue (9:16 preview, approve/revise/reject)
 │               └── analytics/page.tsx

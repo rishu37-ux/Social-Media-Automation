@@ -68,6 +68,8 @@ class ChannelBriefRow(Base):
     brief: Mapped[dict]  # ChannelBrief JSON
     account_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(UUID(as_uuid=True)))
     auto_publish: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Soft delete: hidden and can't start runs, but its runs, videos and analytics are kept.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AgentRun(Base):

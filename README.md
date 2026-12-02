@@ -19,7 +19,7 @@ cd frontend && npm install && npm run demo
 
 Open http://localhost:3000. On **Agent runs**, click **Start run** to watch the Strategist plan
 and each video move through Creator → Render → Review. Approve or send videos back on
-**Approvals**. **Briefs** lets you create a channel brief and start a run from it. Demo mode is
+**Approvals**. **Briefs** lets you create, edit and delete channel briefs, and start a run from one. Demo mode is
 compiled out of production builds.
 
 ## Quick start (local)

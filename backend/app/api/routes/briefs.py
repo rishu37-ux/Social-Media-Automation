@@ -1,9 +1,11 @@
 """Channel briefs: what a channel is about and which accounts it publishes to."""
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.schemas import ChannelBrief
 from app.api.deps import Principal, current_principal, require_editor
@@ -50,6 +52,7 @@ def _out(row: ChannelBriefRow) -> dict:
         "platforms": b.get("platforms", []),
         "videos_per_run": b.get("videos_per_run", 5),
         "banned_topics": b.get("banned_topics", []),
+        "style_guide": b.get("style_guide", ""),
         "account_ids": [str(a) for a in row.account_ids],
         "auto_publish": row.auto_publish,
     }
@@ -58,33 +61,70 @@ def _out(row: ChannelBriefRow) -> dict:
 @router.get("")
 async def list_briefs(p: Principal = Depends(current_principal)):
     async with SessionLocal() as db:
-        rows = (await db.execute(select(ChannelBriefRow).where(ChannelBriefRow.workspace_id == p.workspace_id)
+        rows = (await db.execute(select(ChannelBriefRow).where(ChannelBriefRow.workspace_id == p.workspace_id,
+                                        ChannelBriefRow.deleted_at.is_(None))
                                  .order_by(ChannelBriefRow.id))).scalars().all()
     return [_out(r) for r in rows]
+
+
+async def _validated(db: AsyncSession, body: BriefIn, p: Principal) -> tuple[ChannelBrief, list[SocialAccount]]:
+    accounts = (await db.execute(select(SocialAccount).where(
+        SocialAccount.id.in_(body.account_ids), SocialAccount.workspace_id == p.workspace_id,
+    ))).scalars().all()
+    if len(accounts) != len(set(body.account_ids)):
+        raise HTTPException(400, "One or more selected accounts aren't connected to this workspace.")
+    platforms = [a.platform for a in accounts]
+    if len(platforms) != len(set(platforms)):
+        raise HTTPException(400, "Pick at most one account per platform; the Publisher posts to one account each.")
+    if any(a.status != "active" for a in accounts):
+        raise HTTPException(400, "Reconnect the selected accounts that need it before using them in a brief.")
+    brief = ChannelBrief(
+        niche=body.niche, audience=body.audience, tone=body.tone, language=body.language,
+        platforms=sorted(platforms), videos_per_run=body.videos_per_run,
+        style_guide=body.style_guide, banned_topics=body.banned_topics,
+    )
+    return brief, list(accounts)
+
+
+async def _get_live(db: AsyncSession, brief_id: uuid.UUID, p: Principal) -> ChannelBriefRow:
+    row = await db.get(ChannelBriefRow, brief_id, with_for_update=True)
+    if row is None or row.workspace_id != p.workspace_id or row.deleted_at is not None:
+        raise HTTPException(404, "brief not found")
+    return row
 
 
 @router.post("", status_code=201)
 async def create_brief(body: BriefIn, p: Principal = Depends(current_principal)):
     require_editor(p)
     async with SessionLocal() as db:
-        accounts = (await db.execute(select(SocialAccount).where(
-            SocialAccount.id.in_(body.account_ids), SocialAccount.workspace_id == p.workspace_id,
-        ))).scalars().all()
-        if len(accounts) != len(set(body.account_ids)):
-            raise HTTPException(400, "One or more selected accounts aren't connected to this workspace.")
-        platforms = [a.platform for a in accounts]
-        if len(platforms) != len(set(platforms)):
-            raise HTTPException(400, "Pick at most one account per platform; the Publisher posts to one account each.")
-        if any(a.status != "active" for a in accounts):
-            raise HTTPException(400, "Reconnect the selected accounts that need it before using them in a brief.")
-
-        brief = ChannelBrief(
-            niche=body.niche, audience=body.audience, tone=body.tone, language=body.language,
-            platforms=sorted(platforms), videos_per_run=body.videos_per_run,
-            style_guide=body.style_guide, banned_topics=body.banned_topics,
-        )
+        brief, accounts = await _validated(db, body, p)
         row = ChannelBriefRow(workspace_id=p.workspace_id, brief=brief.model_dump(mode="json"),
                               account_ids=[a.id for a in accounts], auto_publish=body.auto_publish)
         db.add(row)
         await db.commit()
         return _out(row)
+
+
+@router.put("/{brief_id}")
+async def update_brief(brief_id: uuid.UUID, body: BriefIn, p: Principal = Depends(current_principal)):
+    """Replace a brief's settings. Applies to new runs; account and auto-publish
+    changes also apply to videos from earlier runs that haven't published yet."""
+    require_editor(p)
+    async with SessionLocal() as db:
+        row = await _get_live(db, brief_id, p)
+        brief, accounts = await _validated(db, body, p)
+        row.brief = brief.model_dump(mode="json")
+        row.account_ids = [a.id for a in accounts]
+        row.auto_publish = body.auto_publish
+        await db.commit()
+        return _out(row)
+
+
+@router.delete("/{brief_id}", status_code=204)
+async def delete_brief(brief_id: uuid.UUID, p: Principal = Depends(current_principal)) -> None:
+    """Soft delete: the brief disappears and can't start runs; its history stays."""
+    require_editor(p)
+    async with SessionLocal() as db:
+        row = await _get_live(db, brief_id, p)
+        row.deleted_at = datetime.now(UTC)
+        await db.commit()

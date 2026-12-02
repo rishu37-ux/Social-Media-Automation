@@ -64,8 +64,8 @@ async def create_run(brief_id: uuid.UUID, p: Principal = Depends(current_princip
     require_editor(p)
     async with SessionLocal() as db:
         brief = await db.get(ChannelBriefRow, brief_id)
-        if not brief or brief.workspace_id != p.workspace_id:
-            raise HTTPException(404)
+        if not brief or brief.workspace_id != p.workspace_id or brief.deleted_at is not None:
+            raise HTTPException(404, "brief not found")
         run = AgentRun(brief_id=brief_id)
         db.add(run)
         await db.commit()

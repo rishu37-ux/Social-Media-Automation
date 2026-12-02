@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Brief, type BriefInput, type Platform, type SocialAccount } from "@/lib/api";
 import { useStudioSession } from "@/lib/session";
 
@@ -24,6 +24,8 @@ export default function BriefsPage() {
   const briefs = useQuery({ queryKey: ["briefs", session.workspaceId], queryFn: client.briefs });
   const accounts = useQuery({ queryKey: ["accounts", session.workspaceId], queryFn: client.accounts });
   const accountName = (id: string) => accounts.data?.find((a) => a.id === id)?.display_name ?? "Removed account";
+  const [editing, setEditing] = useState<Brief | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   return (
     <main className="flex flex-col gap-4 p-4 sm:p-6">
@@ -43,18 +45,59 @@ export default function BriefsPage() {
               No briefs yet. {canEdit ? "Create the first one with the form." : "An editor can create one."}
             </p>
           )}
-          {briefs.data?.map((b) => <BriefCard key={b.id} brief={b} accountName={accountName} />)}
+          {notice && (
+            <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status">
+              {notice}
+            </p>
+          )}
+          {briefs.data?.map((b) => (
+            <BriefCard key={b.id} brief={b} accountName={accountName} canEdit={canEdit}
+              isEditing={editing?.id === b.id}
+              onEdit={() => { setNotice(null); setEditing(b); }}
+              onDeleted={() => {
+                setNotice(`Deleted “${b.niche}”. Its past runs and analytics are kept.`);
+                if (editing?.id === b.id) setEditing(null);
+              }} />
+          ))}
         </section>
 
-        {canEdit && <NewBriefForm accounts={accounts.data} accountsLoading={accounts.isLoading} />}
+        {canEdit && (
+          <BriefForm key={editing?.id ?? "new"} editing={editing} accounts={accounts.data}
+            accountsLoading={accounts.isLoading}
+            onSaved={(brief, wasEdit) => {
+              setNotice(wasEdit ? `Saved “${brief.niche}”.` : null);
+              setEditing(null);
+            }}
+            onCancel={() => setEditing(null)} />
+        )}
       </div>
     </main>
   );
 }
 
-function BriefCard({ brief, accountName }: { brief: Brief; accountName: (id: string) => string }) {
+function BriefCard({ brief, accountName, canEdit, isEditing, onEdit, onDeleted }: {
+  brief: Brief;
+  accountName: (id: string) => string;
+  canEdit: boolean;
+  isEditing: boolean;
+  onEdit: () => void;
+  onDeleted: () => void;
+}) {
+  const session = useStudioSession();
+  const qc = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const remove = useMutation({
+    mutationFn: () => api(session).deleteBrief(brief.id),
+    onSuccess: () => {
+      // Drop the card right away instead of waiting for the refetch.
+      qc.setQueryData<Brief[]>(["briefs", session.workspaceId], (old) => old?.filter((x) => x.id !== brief.id));
+      onDeleted();
+      qc.invalidateQueries({ queryKey: ["briefs", session.workspaceId] });
+    },
+  });
+
   return (
-    <article className="rounded-xl border bg-white p-4">
+    <article className={`rounded-xl border bg-white p-4 ${isEditing ? "ring-2 ring-blue-500" : ""}`}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-medium">{brief.niche}</h2>
         {brief.auto_publish ? (
@@ -81,31 +124,86 @@ function BriefCard({ brief, accountName }: { brief: Brief; accountName: (id: str
           </>
         )}
       </dl>
+      {canEdit && !confirming && (
+        <div className="mt-3 flex gap-2 border-t pt-3">
+          <button type="button" onClick={onEdit} disabled={isEditing}
+            className="rounded-md border px-3 py-1 text-sm disabled:opacity-50">
+            {isEditing ? "Editing…" : "Edit"}
+          </button>
+          <button type="button" onClick={() => setConfirming(true)}
+            className="rounded-md px-3 py-1 text-sm text-red-700 hover:bg-red-50">
+            Delete
+          </button>
+        </div>
+      )}
+      {canEdit && confirming && (
+        <div className="mt-3 flex flex-col gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm" role="alertdialog"
+          aria-label={`Delete ${brief.niche}`}>
+          <p className="text-red-900">
+            Delete this brief? No new runs can start from it. Its past runs, videos and analytics are kept, and videos
+            already scheduled still publish.
+          </p>
+          {remove.error && <p className="text-red-700">{(remove.error as Error).message}</p>}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => remove.mutate()} disabled={remove.isPending}
+              className="rounded-md bg-red-700 px-3 py-1 text-white disabled:opacity-50">
+              {remove.isPending ? "Deleting…" : "Delete brief"}
+            </button>
+            <button type="button" onClick={() => setConfirming(false)} className="rounded-md border bg-white px-3 py-1">
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
     </article>
   );
 }
 
-function NewBriefForm({ accounts, accountsLoading }: { accounts?: SocialAccount[]; accountsLoading: boolean }) {
+const toInput = (b: Brief): BriefInput => ({
+  niche: b.niche, audience: b.audience ?? "", tone: b.tone ?? "", language: b.language,
+  videos_per_run: b.videos_per_run, style_guide: b.style_guide ?? "", banned_topics: b.banned_topics,
+  account_ids: b.account_ids, auto_publish: b.auto_publish,
+});
+
+function BriefForm({ editing, accounts, accountsLoading, onSaved, onCancel }: {
+  editing: Brief | null;
+  accounts?: SocialAccount[];
+  accountsLoading: boolean;
+  onSaved: (brief: Brief, wasEdit: boolean) => void;
+  onCancel: () => void;
+}) {
   const session = useStudioSession();
   const client = api(session);
   const qc = useQueryClient();
-  const [form, setForm] = useState<BriefInput>(EMPTY);
-  const [topics, setTopics] = useState("");
+  const [form, setForm] = useState<BriefInput>(editing ? toInput(editing) : EMPTY);
+  const [topics, setTopics] = useState(editing ? editing.banned_topics.join(", ") : "");
+  const ref = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!editing) return;
+    ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    ref.current?.querySelector<HTMLInputElement>("#brief-niche")?.focus({ preventScroll: true });
+  }, [editing]);
   const [created, setCreated] = useState<string | null>(null);
   const set = <K extends keyof BriefInput>(k: K, v: BriefInput[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   const usable = accounts?.filter((a) => a.status === "active") ?? [];
   const chosen = usable.filter((a) => form.account_ids.includes(a.id));
+  const leftOut = accounts ? form.account_ids.filter((id) => !usable.some((a) => a.id === id)).length : 0;
   const duplicatePlatform = chosen.find((a, i) => chosen.findIndex((b) => b.platform === a.platform) !== i);
   const parsedTopics = topics.split(",").map((t) => t.trim()).filter(Boolean);
   const ready =
     form.niche.trim().length >= 3 && form.audience.trim().length >= 3 && form.tone.trim().length >= 2 &&
     chosen.length > 0 && !duplicatePlatform;
 
-  const create = useMutation({
-    mutationFn: () => client.createBrief({ ...form, banned_topics: parsedTopics }),
+  const save = useMutation({
+    mutationFn: () => {
+      const input = { ...form, account_ids: chosen.map((a) => a.id), banned_topics: parsedTopics };
+      return editing ? client.updateBrief(editing.id, input) : client.createBrief(input);
+    },
     onSuccess: (brief) => {
       qc.invalidateQueries({ queryKey: ["briefs", session.workspaceId] });
+      if (editing) return onSaved(brief, true);
+      onSaved(brief, false);
       setCreated(brief.niche);
       setForm(EMPTY);
       setTopics("");
@@ -117,14 +215,21 @@ function NewBriefForm({ accounts, accountsLoading }: { accounts?: SocialAccount[
 
   return (
     <form
-      className="flex flex-col gap-4 rounded-xl border bg-white p-4"
+      ref={ref}
+      className={`flex scroll-mt-24 flex-col gap-4 rounded-xl border bg-white p-4 ${editing ? "ring-2 ring-blue-500" : ""}`}
       onSubmit={(e) => {
         e.preventDefault();
         setCreated(null);
-        if (ready) create.mutate();
+        if (ready) save.mutate();
       }}
     >
-      <h2 className="font-medium">New brief</h2>
+      <h2 className="font-medium">{editing ? `Edit “${editing.niche}”` : "New brief"}</h2>
+      {editing && (
+        <p className="-mt-2 text-xs text-neutral-500">
+          Changes apply to new runs. Account and review changes also apply to videos from earlier runs that haven't
+          published yet.
+        </p>
+      )}
 
       <Field id="brief-niche" label="Niche" hint="What the channel covers, in a few words.">
         <input id="brief-niche" value={form.niche} onChange={(e) => set("niche", e.target.value)} maxLength={200}
@@ -167,6 +272,12 @@ function NewBriefForm({ accounts, accountsLoading }: { accounts?: SocialAccount[
             <span className="text-neutral-500">{PLATFORM_LABEL[a.platform]}</span>
           </label>
         ))}
+        {leftOut > 0 && (
+          <p className="text-sm text-amber-800">
+            {leftOut} previously selected account{leftOut > 1 ? "s" : ""} need{leftOut > 1 ? "" : "s"} reconnecting or
+            no longer exist{leftOut > 1 ? "" : "s"}, so {leftOut > 1 ? "they're" : "it's"} left out.
+          </p>
+        )}
         {duplicatePlatform && (
           <p className="text-sm text-red-700">
             Pick one {PLATFORM_LABEL[duplicatePlatform.platform]} account: the Publisher posts to one account per platform.
@@ -194,16 +305,23 @@ function NewBriefForm({ accounts, accountsLoading }: { accounts?: SocialAccount[
         </span>
       </label>
 
-      {create.error && <p className="text-sm text-red-700">{(create.error as Error).message}</p>}
+      {save.error && <p className="text-sm text-red-700">{(save.error as Error).message}</p>}
       {created && (
         <p className="text-sm text-emerald-800">
           Created “{created}”. <Link href="/runs" className="underline">Start a run</Link>
         </p>
       )}
-      <button type="submit" disabled={!ready || create.isPending}
-        className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50">
-        {create.isPending ? "Creating…" : "Create brief"}
-      </button>
+      <div className="flex gap-2">
+        <button type="submit" disabled={!ready || save.isPending}
+          className="flex-1 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50">
+          {save.isPending ? "Saving…" : editing ? "Save changes" : "Create brief"}
+        </button>
+        {editing && (
+          <button type="button" onClick={onCancel} className="rounded-md border px-3 py-2 text-sm">
+            Cancel
+          </button>
+        )}
+      </div>
     </form>
   );
 }

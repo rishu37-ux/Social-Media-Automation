@@ -52,6 +52,7 @@ export interface Brief {
   platforms: Platform[];
   videos_per_run: number;
   banned_topics: string[];
+  style_guide: string;
   account_ids: string[];
   auto_publish: boolean;
 }
@@ -115,6 +116,7 @@ async function request<T>(path: string, auth: ApiAuth, init: RequestInit = {}): 
 
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
   if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
@@ -127,6 +129,10 @@ const httpApi = (auth: ApiAuth) => ({
   briefs: () => request<Brief[]>("/api/briefs", auth),
   createBrief: (brief: BriefInput) =>
     request<Brief>("/api/briefs", auth, { method: "POST", body: JSON.stringify(brief) }),
+  updateBrief: (id: string, brief: BriefInput) =>
+    request<Brief>(`/api/briefs/${id}`, auth, { method: "PUT", body: JSON.stringify(brief) }),
+  /** Hides the brief and stops new runs; its past runs and analytics are kept. */
+  deleteBrief: (id: string) => request<void>(`/api/briefs/${id}`, auth, { method: "DELETE" }),
   startRun: (briefId: string) => request<{ run_id: string }>(`/api/briefs/${briefId}/runs`, auth, { method: "POST" }),
   approvals: () => request<ApprovalItem[]>("/api/approvals", auth),
   decide: (id: string, decision: Decision, notes = "") =>

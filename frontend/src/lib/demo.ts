@@ -138,8 +138,24 @@ const getBriefs = (): Brief[] =>
     id: "demo-brief", niche: "Space & astronomy facts", audience: "Curious 18-34s who like quick science",
     tone: "Awed but precise; no clickbait", language: "en", platforms: ["facebook", "instagram", "youtube"],
     videos_per_run: 5, banned_topics: ["astrology", "UFO conspiracies"], account_ids: ["a1", "a2", "a3"],
+    style_guide: "Open on the fact itself. Metric units, with imperial in brackets.",
     auto_publish: false,
   }]);
+
+/** Mirrors the API's checks in app/api/routes/briefs.py. */
+function toBrief(id: string, input: BriefInput): Brief {
+  const accounts = DEMO_ACCOUNTS.filter((a) => input.account_ids.includes(a.id));
+  const platforms = accounts.map((a) => a.platform);
+  if (!accounts.length) throw new Error("account_ids: pick at least one account");
+  if (new Set(platforms).size !== platforms.length)
+    throw new Error("Pick at most one account per platform; the Publisher posts to one account each.");
+  return {
+    id, niche: input.niche.trim(), audience: input.audience.trim(), tone: input.tone.trim(),
+    language: input.language, platforms: [...platforms].sort(), videos_per_run: input.videos_per_run,
+    banned_topics: input.banned_topics, style_guide: input.style_guide.trim(),
+    account_ids: accounts.map((a) => a.id), auto_publish: input.auto_publish,
+  };
+}
 
 let seeded: DemoRun[] | null = null;
 const getRuns = (): DemoRun[] => (seeded ??= seedRuns());
@@ -201,19 +217,30 @@ export const demoApi: StudioApi = {
   briefs: () => wait([...getBriefs()]),
 
   createBrief: (input: BriefInput) => {
-    // Mirrors the API's checks (app/api/routes/briefs.py).
-    const accounts = DEMO_ACCOUNTS.filter((a) => input.account_ids.includes(a.id));
-    const platforms = accounts.map((a) => a.platform);
-    if (!accounts.length) return Promise.reject(new Error("account_ids: pick at least one account"));
-    if (new Set(platforms).size !== platforms.length)
-      return Promise.reject(new Error("Pick at most one account per platform; the Publisher posts to one account each."));
-    const brief: Brief = {
-      id: nextId("brief"), niche: input.niche.trim(), audience: input.audience.trim(), tone: input.tone.trim(),
-      language: input.language, platforms: [...platforms].sort(), videos_per_run: input.videos_per_run,
-      banned_topics: input.banned_topics, account_ids: accounts.map((a) => a.id), auto_publish: input.auto_publish,
-    };
-    getBriefs().push(brief);
-    return wait(brief);
+    try {
+      const brief = toBrief(nextId("brief"), input);
+      getBriefs().push(brief);
+      return wait(brief);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  },
+
+  updateBrief: (id: string, input: BriefInput) => {
+    const list = getBriefs();
+    const i = list.findIndex((b) => b.id === id);
+    if (i < 0) return Promise.reject(new Error("brief not found"));
+    try {
+      list[i] = toBrief(id, input);
+      return wait(list[i]);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  },
+
+  deleteBrief: (id: string) => {
+    briefs = getBriefs().filter((b) => b.id !== id);
+    return wait(undefined);
   },
 
   /** Simulates the agents: Strategist ~6 s, then each video drafts and renders, staggered. */

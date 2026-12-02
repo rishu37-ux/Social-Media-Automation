@@ -292,3 +292,64 @@ def test_create_brief():
     for bad in ({"account_ids": []}, {"videos_per_run": 0}, {"niche": "x"}, {"language": "english"}):
         with pytest.raises(ValidationError):
             briefs.BriefIn(**(body | bad))
+
+
+def test_update_and_delete_brief():
+    from fastapi import HTTPException
+
+    from app.api.deps import Principal
+    from app.api.routes import briefs, runs
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    uid = run(repo.get_or_create_user("user_edit"))
+    ws = uuid.UUID(run(repo.create_workspace(uid, "Edit"))["id"])
+
+    async def add(platform, ext):
+        async with SessionLocal() as db:
+            a = m.SocialAccount(workspace_id=ws, platform=platform, external_id=ext, display_name=ext,
+                                encrypted_token="x")
+            db.add(a)
+            await db.commit()
+            return a.id
+    yt, fb = run(add("youtube", "yt-e")), run(add("facebook", "fb-e"))
+    editor = Principal(user_id=uid, clerk_user_id="u", session_id=None, workspace_id=ws, role="editor")
+    body = dict(niche="Bridges", audience="Engineers", tone="Dry", account_ids=[str(yt)])
+    created = run(briefs.create_brief(briefs.BriefIn(**body), editor))
+    bid = uuid.UUID(created["id"])
+
+    updated = run(briefs.update_brief(bid, briefs.BriefIn(**(body | {
+        "niche": "Famous bridges", "account_ids": [str(yt), str(fb)], "auto_publish": True,
+        "style_guide": "Metric units only"})), editor))
+    assert updated["id"] == created["id"] and updated["niche"] == "Famous bridges"
+    assert updated["platforms"] == ["facebook", "youtube"] and updated["auto_publish"] is True
+    assert updated["style_guide"] == "Metric units only"
+
+    # a run made from the brief survives its deletion
+    async def add_run():
+        async with SessionLocal() as db:
+            r = m.AgentRun(brief_id=bid)
+            db.add(r)
+            await db.commit()
+            return r.id
+    run_id = run(add_run())
+
+    viewer = Principal(user_id=uid, clerk_user_id="u", session_id=None, workspace_id=ws, role="viewer")
+    stranger = Principal(user_id=uid, clerk_user_id="u", session_id=None, workspace_id=uuid.uuid4(), role="owner")
+    for who, status in ((viewer, 403), (stranger, 404)):
+        with pytest.raises(HTTPException) as e:
+            run(briefs.delete_brief(bid, who))
+        assert e.value.status_code == status
+
+    run(briefs.delete_brief(bid, editor))
+    assert run(briefs.list_briefs(editor)) == []
+    for call in (lambda: briefs.delete_brief(bid, editor),
+                 lambda: briefs.update_brief(bid, briefs.BriefIn(**body), editor),
+                 lambda: runs.create_run(bid, editor)):
+        with pytest.raises(HTTPException) as e:
+            run(call())
+        assert e.value.status_code == 404
+
+    listed = run(runs.list_runs(limit=20, p=editor))
+    assert [r["id"] for r in listed] == [str(run_id)] and listed[0]["niche"] == "Famous bridges"

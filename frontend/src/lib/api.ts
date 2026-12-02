@@ -46,7 +46,25 @@ export interface AgentRun {
 export interface Brief {
   id: string;
   niche: string;
+  audience: string | null;
+  tone: string | null;
+  language: string;
   platforms: Platform[];
+  videos_per_run: number;
+  banned_topics: string[];
+  account_ids: string[];
+  auto_publish: boolean;
+}
+
+export interface BriefInput {
+  niche: string;
+  audience: string;
+  tone: string;
+  language: string;
+  videos_per_run: number;
+  style_guide: string;
+  banned_topics: string[];
+  account_ids: string[];
   auto_publish: boolean;
 }
 
@@ -75,6 +93,20 @@ export class ApiError extends Error {
   }
 }
 
+/** FastAPI errors: {detail: "text"} or, for validation, {detail: [{loc, msg}, ...]}. */
+async function errorMessage(res: Response): Promise<string> {
+  const text = await res.text();
+  try {
+    const { detail } = JSON.parse(text);
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail) && detail.length)
+      return detail.map((d: { loc?: string[]; msg: string }) => `${d.loc?.at(-1) ?? "request"}: ${d.msg}`).join("; ");
+  } catch {
+    /* not JSON */
+  }
+  return `${res.status} ${text || res.statusText}`;
+}
+
 async function request<T>(path: string, auth: ApiAuth, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${await auth.getToken()}`);
@@ -82,7 +114,7 @@ async function request<T>(path: string, auth: ApiAuth, init: RequestInit = {}): 
   if (init.body) headers.set("Content-Type", "application/json");
 
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
-  if (!res.ok) throw new ApiError(res.status, `${res.status} ${await res.text()}`);
+  if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
   return res.json() as Promise<T>;
 }
 
@@ -93,6 +125,8 @@ const httpApi = (auth: ApiAuth) => ({
 
   runs: () => request<AgentRun[]>("/api/runs", auth),
   briefs: () => request<Brief[]>("/api/briefs", auth),
+  createBrief: (brief: BriefInput) =>
+    request<Brief>("/api/briefs", auth, { method: "POST", body: JSON.stringify(brief) }),
   startRun: (briefId: string) => request<{ run_id: string }>(`/api/briefs/${briefId}/runs`, auth, { method: "POST" }),
   approvals: () => request<ApprovalItem[]>("/api/approvals", auth),
   decide: (id: string, decision: Decision, notes = "") =>

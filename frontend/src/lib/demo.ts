@@ -5,6 +5,7 @@ import type {
   AgentRun,
   ApprovalItem,
   Brief,
+  BriefInput,
   DailyViews,
   Decision,
   ItemStatus,
@@ -125,6 +126,21 @@ function seedRuns(): DemoRun[] {
   ];
 }
 
+const DEMO_ACCOUNTS: SocialAccount[] = [
+  { id: "a1", platform: "youtube", display_name: "Cosmos Shorts", status: "active" },
+  { id: "a2", platform: "instagram", display_name: "@cosmos.shorts", status: "active" },
+  { id: "a3", platform: "facebook", display_name: "Cosmos Shorts Page", status: "active" },
+];
+
+let briefs: Brief[] | null = null;
+const getBriefs = (): Brief[] =>
+  (briefs ??= [{
+    id: "demo-brief", niche: "Space & astronomy facts", audience: "Curious 18-34s who like quick science",
+    tone: "Awed but precise; no clickbait", language: "en", platforms: ["facebook", "instagram", "youtube"],
+    videos_per_run: 5, banned_topics: ["astrology", "UFO conspiracies"], account_ids: ["a1", "a2", "a3"],
+    auto_publish: false,
+  }]);
+
 let seeded: DemoRun[] | null = null;
 const getRuns = (): DemoRun[] => (seeded ??= seedRuns());
 
@@ -182,23 +198,40 @@ export const demoApi: StudioApi = {
     );
   },
 
-  briefs: () => wait<Brief[]>([{ id: "demo-brief", niche: "Space & astronomy facts", platforms: ALL, auto_publish: false }]),
+  briefs: () => wait([...getBriefs()]),
+
+  createBrief: (input: BriefInput) => {
+    // Mirrors the API's checks (app/api/routes/briefs.py).
+    const accounts = DEMO_ACCOUNTS.filter((a) => input.account_ids.includes(a.id));
+    const platforms = accounts.map((a) => a.platform);
+    if (!accounts.length) return Promise.reject(new Error("account_ids: pick at least one account"));
+    if (new Set(platforms).size !== platforms.length)
+      return Promise.reject(new Error("Pick at most one account per platform; the Publisher posts to one account each."));
+    const brief: Brief = {
+      id: nextId("brief"), niche: input.niche.trim(), audience: input.audience.trim(), tone: input.tone.trim(),
+      language: input.language, platforms: [...platforms].sort(), videos_per_run: input.videos_per_run,
+      banned_topics: input.banned_topics, account_ids: accounts.map((a) => a.id), auto_publish: input.auto_publish,
+    };
+    getBriefs().push(brief);
+    return wait(brief);
+  },
 
   /** Simulates the agents: Strategist ~6 s, then each video drafts and renders, staggered. */
-  startRun: () => {
+  startRun: (briefId: string) => {
     const now = Date.now();
+    const brief = getBriefs().find((b) => b.id === briefId) ?? getBriefs()[0];
     const planned = now + 6 * SEC;
     const picks = [IDEAS[6], IDEAS[7], IDEAS[5]];
     const items = picks.map<DemoItem>(([title, hook], i) => {
       const start = planned + i * 3 * SEC;
       return {
-        id: nextId("item"), title, hook, platforms: ALL, publishAt: now + (i + 1) * DAY,
+        id: nextId("item"), title, hook, platforms: brief.platforms, publishAt: now + (i + 1) * DAY,
         timeline: [[start, "drafting"], [start + 6 * SEC, "rendering"], [start + 14 * SEC, "awaiting_approval"]],
         publish: [],
       };
     });
     const run: DemoRun = {
-      id: nextId("run"), createdAt: now, niche: "Space & astronomy facts", plannedAt: planned, items,
+      id: nextId("run"), createdAt: now, niche: brief.niche, plannedAt: planned, items,
       strategyNotes: "Leaning further into scale comparisons: last week's top 3 videos all compared sizes.",
     };
     getRuns().push(run);
@@ -238,12 +271,7 @@ export const demoApi: StudioApi = {
     return wait({ ok: true });
   },
 
-  accounts: () =>
-    wait<SocialAccount[]>([
-      { id: "a1", platform: "youtube", display_name: "Cosmos Shorts", status: "active" },
-      { id: "a2", platform: "instagram", display_name: "@cosmos.shorts", status: "active" },
-      { id: "a3", platform: "facebook", display_name: "Cosmos Shorts Page", status: "active" },
-    ]),
+  accounts: () => wait([...DEMO_ACCOUNTS]),
   connectUrl: () => Promise.reject(new Error("Connecting accounts is disabled in demo mode")),
   dailyViews: () => wait(dailyViews()),
 };

@@ -318,7 +318,8 @@ Social-Media-Automation/
 │               ├── workspaces.py   # list / create my workspaces
 │               ├── webhooks.py     # Clerk user.deleted (Svix-signed)
 │               ├── accounts.py     # OAuth connect/callback
-│               ├── runs.py         # briefs, runs + pipeline status, approvals, decisions
+│               ├── briefs.py       # list / create channel briefs
+│               ├── runs.py         # runs + pipeline status, approvals, decisions
 │               └── analytics.py    # Timescale daily views
 ├── frontend/
 │   ├── package.json
@@ -334,6 +335,7 @@ Social-Media-Automation/
 │           ├── sign-in/, sign-up/  # Clerk hosted components
 │           └── (dashboard)/        # layout wraps pages in WorkspaceGate
 │               ├── runs/page.tsx       # agent pipeline per video, start a run
+│               ├── briefs/page.tsx     # channel briefs: list + create
 │               ├── accounts/page.tsx   # connected accounts + OAuth connect
 │               ├── approvals/page.tsx  # review queue (9:16 preview, approve/revise/reject)
 │               └── analytics/page.tsx

@@ -238,7 +238,57 @@ def test_list_runs_and_briefs():
     item = listed[0]["items"][0]
     assert (item["id"], item["title"], item["status"]) == (str(item_id), "Black holes in 30s", "awaiting_approval")
     assert item["publish"][0]["platform"] == "youtube" and item["publish"][0]["status"] == "scheduled"
-    assert [b["id"] for b in run(runs.list_briefs(p))] == [str(brief_id)]
+    from app.api.routes import briefs
+    assert [b["id"] for b in run(briefs.list_briefs(p))] == [str(brief_id)]
 
     other = Principal(user_id=uuid.uuid4(), clerk_user_id="u", session_id=None, workspace_id=uuid.uuid4(), role="viewer")
     assert run(runs.list_runs(limit=20, p=other)) == []  # scoped to the workspace
+
+
+def test_create_brief():
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+
+    from app.api.deps import Principal
+    from app.api.routes import briefs
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    uid = run(repo.get_or_create_user("user_briefs"))
+    ws = uuid.UUID(run(repo.create_workspace(uid, "Briefs"))["id"])
+    other_ws = uuid.UUID(run(repo.create_workspace(uid, "Other"))["id"])
+
+    async def add(workspace, platform, ext, status="active"):
+        async with SessionLocal() as db:
+            a = m.SocialAccount(workspace_id=workspace, platform=platform, external_id=ext, display_name=ext,
+                                encrypted_token="x", status=status)
+            db.add(a)
+            await db.commit()
+            return a.id
+    yt, ig, ig2 = run(add(ws, "youtube", "yt")), run(add(ws, "instagram", "ig")), run(add(ws, "instagram", "ig2"))
+    foreign, stale = run(add(other_ws, "facebook", "fb")), run(add(ws, "facebook", "fb2", status="reauth_required"))
+
+    editor = Principal(user_id=uid, clerk_user_id="u", session_id=None, workspace_id=ws, role="editor")
+    body = dict(niche="  Deep-sea creatures ", audience="Curious adults 18-34", tone="Calm, awed",
+                banned_topics=["gore", " Gore ", ""], account_ids=[str(yt), str(ig)])
+    created = run(briefs.create_brief(briefs.BriefIn(**body), editor))
+    assert created["niche"] == "Deep-sea creatures"
+    assert created["platforms"] == ["instagram", "youtube"]          # derived from the accounts
+    assert created["banned_topics"] == ["gore"]                     # trimmed and de-duplicated
+    assert [b["id"] for b in run(briefs.list_briefs(editor))] == [created["id"]]
+
+    def rejected(status, **overrides):
+        with pytest.raises(HTTPException) as e:
+            run(briefs.create_brief(briefs.BriefIn(**(body | overrides)), editor))
+        assert e.value.status_code == status
+    rejected(400, account_ids=[str(yt), str(foreign)])   # account from another workspace
+    rejected(400, account_ids=[str(ig), str(ig2)])       # two accounts on one platform
+    rejected(400, account_ids=[str(stale)])              # needs reconnecting
+    viewer = Principal(user_id=uid, clerk_user_id="u", session_id=None, workspace_id=ws, role="viewer")
+    with pytest.raises(HTTPException) as e:
+        run(briefs.create_brief(briefs.BriefIn(**body), viewer))
+    assert e.value.status_code == 403
+    for bad in ({"account_ids": []}, {"videos_per_run": 0}, {"niche": "x"}, {"language": "english"}):
+        with pytest.raises(ValidationError):
+            briefs.BriefIn(**(body | bad))

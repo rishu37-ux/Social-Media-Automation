@@ -84,7 +84,12 @@ export default function RunsPage() {
             review and publishing.
           </p>
         </div>
-        {canEdit && (
+        {canEdit && briefs.data?.length === 0 && (
+          <Link href="/briefs" className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white">
+            Create a channel brief
+          </Link>
+        )}
+        {canEdit && !!briefs.data?.length && (
           <div className="flex items-center gap-2">
             <select value={briefId} onChange={(e) => setBriefId(e.target.value)}
               className="rounded-md border bg-white px-2 py-1.5 text-sm" aria-label="Channel brief">
@@ -104,7 +109,7 @@ export default function RunsPage() {
       {runs.error && <p className="text-sm text-red-600">Could not load runs: {String(runs.error)}</p>}
       {runs.data?.length === 0 && (
         <p className="rounded-lg border border-dashed p-8 text-center text-sm text-neutral-500">
-          No runs yet. Pick a channel brief and start one.
+          No runs yet. {briefs.data?.length ? "Pick a channel brief and start one." : "Create a channel brief, then start a run from it."}
         </p>
       )}
       {runs.data?.map((run) => <RunCard key={run.id} run={run} />)}

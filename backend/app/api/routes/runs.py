@@ -14,15 +14,6 @@ from app.workers.tasks import resume_item, start_run
 router = APIRouter(prefix="/api", tags=["runs"])
 
 
-@router.get("/briefs")
-async def list_briefs(p: Principal = Depends(current_principal)):
-    async with SessionLocal() as db:
-        rows = (await db.execute(select(ChannelBriefRow).where(ChannelBriefRow.workspace_id == p.workspace_id))
-                ).scalars().all()
-    return [{"id": str(b.id), "niche": b.brief.get("niche"), "platforms": b.brief.get("platforms", []),
-             "auto_publish": b.auto_publish} for b in rows]
-
-
 @router.get("/runs")
 async def list_runs(limit: int = Query(20, ge=1, le=100), p: Principal = Depends(current_principal)):
     """Recent agent runs with every video's pipeline status, for the Runs page."""

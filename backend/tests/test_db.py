@@ -698,3 +698,48 @@ def test_platform_funnel_and_scheduled_posts_go_live():
                                      .where(m.PublishJob.remote_post_id.in_(["p2", "p3"])))).all()
             return {r.remote_post_id: r.status for r in rows}
     assert run(statuses()) == {"p2": "published", "p3": "scheduled"}
+
+
+def test_activity_log(monkeypatch):
+    from fastapi import HTTPException
+
+    from app.api.deps import Principal
+    from app.api.routes import runs
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    ws_id, acct_id, _, item_id = run(_seed())
+    p = Principal(user_id=uuid.uuid4(), clerk_user_id="u", session_id=None, workspace_id=ws_id, role="editor")
+
+    run(repo.log_event(item_id, "strategist", "planned", "Planned a reel.", {"format": "reel"}))
+    run(repo.log_event(item_id, "creator", "drafted", "Wrote draft 1.", {"draft": 1}))
+    run(repo.log_event("not-a-uuid", "system", "x", "ignored"))          # never raises
+
+    monkey_resume = []
+    monkeypatch.setattr(runs.resume_item, "delay", lambda *a: monkey_resume.append(a))  # no Celery broker in tests
+    editor_user = run(repo.get_or_create_user("user_activity"))
+    p_user = Principal(user_id=editor_user, clerk_user_id="user_activity", session_id=None, workspace_id=ws_id,
+                       role="editor")
+    run(runs.decide(item_id, runs.Decision(decision="revise", notes="Shorter hook"), p_user))
+    assert monkey_resume and monkey_resume[0][1] == "revise"
+
+    async def scheduled_job():
+        async with SessionLocal() as db:
+            db.add(m.PublishJob(content_item_id=item_id, social_account_id=acct_id, platform="youtube",
+                                idempotency_key=f"{item_id}:act", status="scheduled", remote_post_id="yt1",
+                                scheduled_for=datetime.now(UTC) - timedelta(minutes=1)))
+            await db.commit()
+    run(scheduled_job())
+    run(repo.mark_due_scheduled_published())
+
+    events = run(runs.item_activity(item_id, p))
+    assert [e["kind"] for e in events] == ["planned", "drafted", "decision", "went_live"]
+    decision = events[2]
+    assert decision["actor"] == "reviewer" and decision["data"] == {"decision": "revise", "notes": "Shorter hook"}
+    assert "Shorter hook" in decision["message"] and events[3]["data"]["platform"] == "youtube"
+
+    other = Principal(user_id=uuid.uuid4(), clerk_user_id="u", session_id=None, workspace_id=uuid.uuid4(), role="owner")
+    with pytest.raises(HTTPException) as e:
+        run(runs.item_activity(item_id, other))
+    assert e.value.status_code == 404

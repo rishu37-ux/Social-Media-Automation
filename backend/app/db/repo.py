@@ -1,4 +1,5 @@
 """Data-access helpers used by agents and workers."""
+import logging
 import uuid
 from datetime import datetime
 
@@ -13,6 +14,7 @@ from app.db.models import (
     ContentItem,
     MediaAsset,
     Membership,
+    PostEvent,
     PublishJob,
     SocialAccount,
     User,
@@ -105,6 +107,18 @@ async def save_script(item_id: str, script: dict) -> None:
         item = await db.get(ContentItem, uuid.UUID(item_id))
         item.script = script
         await db.commit()
+
+
+async def log_event(item_id: str | uuid.UUID, actor: str, kind: str, message: str, data: dict | None = None,
+                    user_id: uuid.UUID | None = None) -> None:
+    """Append to a post's activity log. Never raises: the log must not break publishing."""
+    try:
+        async with SessionLocal() as db:
+            db.add(PostEvent(content_item_id=uuid.UUID(str(item_id)), actor=actor, kind=kind, message=message[:2000],
+                             data=data, user_id=user_id))
+            await db.commit()
+    except Exception:
+        logging.getLogger(__name__).warning("activity log write failed for %s/%s", item_id, kind, exc_info=True)
 
 
 async def save_compliance(item_id: str, report: dict) -> None:
@@ -201,11 +215,15 @@ async def record_publish(item_id: str, platform, result: PublishResult, schedule
 async def mark_due_scheduled_published() -> int:
     """Posts the platform held for later (Facebook/YouTube native scheduling) are live once their time passes."""
     async with SessionLocal() as db:
-        result = await db.execute(update(PublishJob)
-                                  .where(PublishJob.status == "scheduled", PublishJob.scheduled_for <= func.now())
-                                  .values(status="published"))
+        rows = (await db.execute(update(PublishJob)
+                                 .where(PublishJob.status == "scheduled", PublishJob.scheduled_for <= func.now())
+                                 .values(status="published")
+                                 .returning(PublishJob.content_item_id, PublishJob.platform, PublishJob.permalink))).all()
         await db.commit()
-        return result.rowcount
+    for item_id, platform, permalink in rows:
+        await log_event(item_id, "platform", "went_live", f"Went live on {platform}.",
+                        {"platform": platform, "permalink": permalink})
+    return len(rows)
 
 
 async def record_publish_queued(item_id: str, platform, eta: datetime, request: dict) -> None:

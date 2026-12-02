@@ -172,6 +172,20 @@ class MusicTrack(Base):
     created_by: Mapped[uuid.UUID | None] = _fk("users.id", ondelete="SET NULL")
 
 
+class PostEvent(Base):
+    """Activity log: one row per thing that happened to a post (who, what, details)."""
+    __tablename__ = "post_events"
+    __table_args__ = (Index("ix_post_events_item_time", "content_item_id", "created_at"),)
+    id: Mapped[uuid.UUID] = _id()
+    content_item_id: Mapped[uuid.UUID] = _fk("content_items.id")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    actor: Mapped[str] = mapped_column(String(20))   # strategist | creator | rules | renderer | reviewer | publisher | platform | system
+    kind: Mapped[str] = mapped_column(String(40))    # e.g. planned, drafted, rules_blocked, rendered, decision, published
+    message: Mapped[str] = mapped_column(Text)       # English sentence; the dashboard can render `kind` + `data` in other languages
+    data: Mapped[dict | None]
+    user_id: Mapped[uuid.UUID | None] = _fk("users.id", ondelete="SET NULL")
+
+
 class Goal(Base):
     """A views target for one social account over a window of days (e.g. 1,000,000 in 30 days)."""
     __tablename__ = "goals"

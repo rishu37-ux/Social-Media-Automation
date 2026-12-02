@@ -36,10 +36,25 @@ CHECKPOINT_SERDE = JsonPlusSerializer(allowed_msgpack_modules=[(t.__module__, t.
 async def check_content_node(state: ItemState) -> dict:
     """Rules check on the Creator's draft (engagement bait, banned topics, copies of earlier posts...).
     Blocking issues go straight back to the Creator, up to MAX_AUTO_FIXES times."""
-    previous = await repo.previous_post_texts(state["content_item_id"])
-    report = check_post(state["script"], state["brief"].banned_topics, previous)
+    item_id, script = state["content_item_id"], state["script"]
+    draft_no = state.get("revisions", 0) + state.get("auto_fixes", 0) + 1
+    await repo.log_event(item_id, "creator", "drafted", f"Wrote draft {draft_no}: {script.title}",
+                         {"title": script.title, "draft": draft_no,
+                          "hook": getattr(script, "overlay_text", "") or getattr(script, "description", "")})
+    previous = await repo.previous_post_texts(item_id)
+    report = check_post(script, state["brief"].banned_topics, previous)
+    issues = [{"code": i.code, "severity": i.severity, "excerpt": i.excerpt} for i in report.issues]
+    if not report.ok:
+        await repo.log_event(item_id, "rules", "rules_blocked", "Rules check found problems: "
+                             + "; ".join(i.message for i in report.blocking), {"issues": issues})
+    elif report.issues:
+        await repo.log_event(item_id, "rules", "rules_warned", "Rules check passed with warnings.", {"issues": issues})
+    else:
+        await repo.log_event(item_id, "rules", "rules_passed", "Rules check passed.", {})
     update: dict = {"compliance": report.to_dict()}
     if not report.ok and state.get("auto_fixes", 0) < MAX_AUTO_FIXES:
+        await repo.log_event(item_id, "rules", "sent_back", "Sent back to the Creator to fix automatically.",
+                             {"attempt": state.get("auto_fixes", 0) + 1, "max": MAX_AUTO_FIXES})
         update |= {"review": "revise", "auto_fix": True, "auto_fixes": state.get("auto_fixes", 0) + 1,
                    "review_notes": "Fix these Facebook-policy problems and keep everything else:\n"
                                    + report.notes_for_writer()}
@@ -65,6 +80,13 @@ async def render_node(state: ItemState) -> dict:
         asset = await asyncio.to_thread(render_image, item_id, state["script"], fmt)
     if asset.media_s3_key:
         await repo.save_asset(item_id, asset)
+    await repo.log_event(item_id, "renderer", "rendered",
+                         {"video": f"Rendered a {asset.duration_s:.0f}-second video", "image": "Made the image",
+                          "none": "Text post: nothing to render"}[asset.media_type]
+                         + (f" with music ({asset.music_license})" if asset.music_source
+                            else " with the voiceover only" if asset.media_type == "video" else "") + ".",
+                         {"media_type": asset.media_type, "duration_s": asset.duration_s,
+                          "music": asset.music_source, "music_license": asset.music_license})
     # Media checks (music licence) join the text checks from check_content.
     report = check_asset(asset, fmt.value)
     compliance = state.get("compliance") or {"ok": True, "issues": []}
@@ -78,8 +100,12 @@ async def human_review_node(state: ItemState) -> dict:
     blocked = not (state.get("compliance") or {}).get("ok", True)
     # Auto-publish only clean posts; anything the rules check blocked waits for a person.
     if not blocked and await repo.channel_auto_publish(state["content_item_id"]):
+        await repo.log_event(state["content_item_id"], "system", "auto_approved",
+                             "Approved automatically (the brief publishes without review).", {})
         return {"review": "approved"}
     await repo.set_item_status(state["content_item_id"], "awaiting_approval")
+    await repo.log_event(state["content_item_id"], "system", "review_requested", "Waiting for your review.",
+                         {"blocked": blocked})
     # Pauses the run; state is checkpointed in Postgres. The API resumes it with
     # Command(resume={"decision": ..., "notes": ...}) when the operator acts.
     decision = interrupt(

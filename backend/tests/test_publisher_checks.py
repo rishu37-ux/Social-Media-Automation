@@ -39,7 +39,13 @@ def run_with(monkeypatch, plans):
 
     monkeypatch.setattr(publisher, "structured_call", fake_call)
     monkeypatch.setattr(publisher.repo, "record_publish_error", record_error)
+
+    async def log_event(*a, **k):
+        logged.append(a[2])
+    logged = []
+    monkeypatch.setattr(publisher.repo, "log_event", log_event)
     out = asyncio.run(publisher.plan_publish_node(STATE))["publish_plan"]
+    assert logged[-1] == "publish_planned"
     return out, prompts, errors
 
 

@@ -34,11 +34,19 @@ async def plan_publish_node(state: ItemState) -> dict:
     for platform, report in problems.items():  # still failing: skip that platform, say why
         await repo.record_publish_error(state["content_item_id"], platform,
                                         "Blocked by the rules check: " + report.notes_for_writer())
+        await repo.log_event(state["content_item_id"], "rules", "platform_skipped",
+                             f"Skipped {platform}: its caption still broke the rules after a rewrite.",
+                             {"platform": str(platform), "notes": report.notes_for_writer()})
     plan.posts = [p for p in plan.posts if p.platform not in problems]
 
     floor = datetime.now(UTC) + timedelta(minutes=20)
     for post in plan.posts:
         post.publish_at = max(post.publish_at, floor)
+    await repo.log_event(state["content_item_id"], "publisher", "publish_planned",
+                         "Prepared captions for " + ", ".join(f"{p.platform.value} at {p.publish_at:%d %b %H:%M} UTC"
+                                                              for p in plan.posts),
+                         {"posts": [{"platform": p.platform.value, "publish_at": p.publish_at.isoformat(),
+                                     "caption": p.caption[:300]} for p in plan.posts]})
     return {"publish_plan": plan}
 
 
@@ -82,13 +90,23 @@ async def publish_node(state: ItemState) -> dict:
             # e.g. Instagram, Facebook photos and stories: our scheduler
             # (workers.tasks.dispatch_due_posts) does the whole upload at the slot.
             await repo.record_publish_queued(item_id, post.platform, req.publish_at, req.model_dump(mode="json"))
+            await repo.log_event(item_id, "publisher", "queued",
+                                 f"Queued for {post.platform.value}; our scheduler publishes it at the slot.",
+                                 {"platform": post.platform.value, "publish_at": req.publish_at.isoformat()})
             return {"platform": post.platform, "status": "queued", "eta": req.publish_at.isoformat()}
         try:
             result = await connector.publish(req)
             await repo.record_publish(item_id, post.platform, result, scheduled_for=req.publish_at)
+            await repo.log_event(item_id, "platform", result.status,
+                                 f"{result.status.capitalize()} on {post.platform.value}.",
+                                 {"platform": post.platform.value, "permalink": result.permalink,
+                                  "publish_at": req.publish_at.isoformat()})
             return {"platform": post.platform, "status": result.status, "id": result.remote_id}
         except Exception as exc:  # surface per-platform failure, don't fail siblings
             await repo.record_publish_error(item_id, post.platform, str(exc))
+            await repo.log_event(item_id, "platform", "publish_failed",
+                                 f"Couldn't publish on {post.platform.value}: {exc}"[:500],
+                                 {"platform": post.platform.value, "error": str(exc)[:500]})
             return {"platform": post.platform, "status": "error", "error": str(exc)}
 
     results = await asyncio.gather(*(_one(p) for p in state["publish_plan"].posts))

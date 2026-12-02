@@ -6,7 +6,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.api.deps import Principal, current_principal, require_editor
-from app.db.models import AgentRun, ChannelBriefRow, ContentItem, MediaAsset, PublishJob
+from app.db import repo
+from app.db.models import AgentRun, ChannelBriefRow, ContentItem, MediaAsset, PostEvent, PublishJob
 from app.db.session import SessionLocal
 from app.pipeline.storage import presigned_get_url
 from app.workers.tasks import resume_item, start_run
@@ -95,6 +96,22 @@ async def pending_approvals(p: Principal = Depends(current_principal)):
     ]
 
 
+@router.get("/items/{item_id}/activity")
+async def item_activity(item_id: uuid.UUID, p: Principal = Depends(current_principal)):
+    """The post's activity log, oldest first."""
+    async with SessionLocal() as db:
+        owner = (await db.execute(
+            select(ChannelBriefRow.workspace_id).join(AgentRun, AgentRun.brief_id == ChannelBriefRow.id)
+            .join(ContentItem, ContentItem.run_id == AgentRun.id).where(ContentItem.id == item_id)
+        )).scalar()
+        if owner != p.workspace_id:
+            raise HTTPException(404, "post not found")
+        events = (await db.execute(select(PostEvent).where(PostEvent.content_item_id == item_id)
+                                   .order_by(PostEvent.created_at, PostEvent.id))).scalars().all()
+    return [{"id": str(e.id), "at": e.created_at.isoformat(), "actor": e.actor, "kind": e.kind,
+             "message": e.message, "data": e.data or {}} for e in events]
+
+
 class Decision(BaseModel):
     decision: Literal["approved", "rejected", "revise"]
     notes: str = ""
@@ -115,5 +132,9 @@ async def decide(item_id: uuid.UUID, body: Decision, p: Principal = Depends(curr
         if body.decision == "approved":
             item.approved_by = p.user_id
         await db.commit()
+    await repo.log_event(item_id, "reviewer", "decision",
+                         {"approved": "Approved.", "revise": "Asked for changes.", "rejected": "Rejected."}[body.decision]
+                         + (f" Notes: {body.notes}" if body.notes else ""),
+                         {"decision": body.decision, "notes": body.notes}, user_id=p.user_id)
     resume_item.delay(str(item_id), body.decision, body.notes, str(p.user_id))
     return {"ok": True}

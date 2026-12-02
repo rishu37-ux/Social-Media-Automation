@@ -10,9 +10,13 @@ from app.agents.schemas import ChannelBrief, ContentIdea, RenderedAsset, StaticP
 BRIEF = ChannelBrief(niche="Space", audience="a", tone="t", platforms=["facebook"], banned_topics=["astrology"])
 
 
-def stub_repo(monkeypatch, auto_publish=False, saved=None):
+def stub_repo(monkeypatch, auto_publish=False, saved=None, events=None):
     async def noop(*a, **k):
         return None
+
+    async def log_event(item_id, actor, kind, message, data=None, user_id=None):
+        if events is not None:
+            events.append((actor, kind))
 
     async def auto(*a, **k):
         return auto_publish
@@ -29,6 +33,7 @@ def stub_repo(monkeypatch, auto_publish=False, saved=None):
     monkeypatch.setattr(G.repo, "channel_auto_publish", auto)
     monkeypatch.setattr(G.repo, "previous_post_texts", previous)
     monkeypatch.setattr(G.repo, "save_compliance", save_compliance)
+    monkeypatch.setattr(G.repo, "log_event", log_event)
 
 
 def test_revise_then_approve_publishes_once(monkeypatch):
@@ -148,7 +153,8 @@ def test_rules_check_sends_bait_back_to_creator(monkeypatch):
     async def plan(state):
         return {"publish_plan": None}
 
-    stub_repo(monkeypatch, auto_publish=True)
+    events = []
+    stub_repo(monkeypatch, auto_publish=True, events=events)
     monkeypatch.setattr(G, "creator_node", creator)
     monkeypatch.setattr(G, "plan_publish_node", plan)
     monkeypatch.setattr(G, "publish_node", publish)
@@ -157,6 +163,9 @@ def test_rules_check_sends_bait_back_to_creator(monkeypatch):
     assert len(seen_notes) == 1 and "react baiting" in seen_notes[0] and "share baiting" in seen_notes[0]
     assert r["auto_fixes"] == 1 and r["revisions"] == 0      # the automatic fix didn't use the reviewer's budget
     assert r["compliance"]["ok"] and published == [1]         # clean second draft auto-published
+    assert events == [("creator", "drafted"), ("rules", "rules_blocked"), ("rules", "sent_back"),
+                      ("creator", "drafted"), ("rules", "rules_passed"), ("renderer", "rendered"),
+                      ("system", "auto_approved")]
 
 
 def test_persistent_bait_never_auto_publishes(monkeypatch):

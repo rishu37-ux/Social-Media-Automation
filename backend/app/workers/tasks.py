@@ -61,6 +61,13 @@ async def _start_run(run_id: str):
                  for idea in plan.ideas]
         db.add_all(items)
         await db.commit()
+    for item, idea in zip(items, plan.ideas):
+        await repo.log_event(item.id, "strategist", "planned",
+                             f"Planned a {idea.format.value} for {', '.join(p.value for p in idea.target_platforms)}: "
+                             f"{idea.why_now}",
+                             {"format": idea.format.value, "platforms": [p.value for p in idea.target_platforms],
+                              "why_now": idea.why_now, "hook": idea.hook,
+                              "publish_at": idea.suggested_publish_at.isoformat()})
     for item in items:
         run_item.delay(str(item.id))
 
@@ -72,7 +79,11 @@ def run_item(self, item_id: str):
     try:
         asyncio.run(_run_item(item_id))
     except Exception as exc:
-        asyncio.run(repo.set_item_status(item_id, "failed"))
+        async def _fail(error: str, retrying: bool):
+            await repo.set_item_status(item_id, "failed")
+            await repo.log_event(item_id, "system", "failed", f"Stopped with an error: {error}"[:500],
+                                 {"error": error[:500], "retrying": retrying})
+        asyncio.run(_fail(str(exc), self.request.retries < self.max_retries))
         raise self.retry(exc=exc)
 
 
@@ -146,6 +157,9 @@ def publish_queued_job(self, job_id: str):
         req = PublishRequest.model_validate(job.request)
         result = await get_connector(job.platform, account).publish(req)
         await repo.record_publish(str(job.content_item_id), job.platform, result, scheduled_for=req.publish_at)
+        await repo.log_event(job.content_item_id, "platform", result.status,
+                             f"{result.status.capitalize()} on {job.platform} by our scheduler.",
+                             {"platform": job.platform, "permalink": result.permalink})
 
     try:
         asyncio.run(_go())
@@ -155,6 +169,9 @@ def publish_queued_job(self, job_id: str):
                 async with SessionLocal() as db:
                     job = await db.get(PublishJob, uuid.UUID(job_id))
                     await repo.record_publish_error(str(job.content_item_id), job.platform, message)
+                    await repo.log_event(job.content_item_id, "platform", "publish_failed",
+                                         f"Couldn't publish on {job.platform}: {message}"[:500],
+                                         {"platform": job.platform, "error": message[:500]})
             asyncio.run(_fail(str(exc)))
             raise
         raise self.retry(exc=exc)

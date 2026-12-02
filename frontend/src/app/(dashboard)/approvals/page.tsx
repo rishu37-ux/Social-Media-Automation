@@ -27,7 +27,7 @@ export default function ApprovalsPage() {
   return (
     <main className="page">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">Approvals</h1>
+        <h1 className="title">Approvals</h1>
         <p className="text-sm text-neutral-500">
           Posts wait here before the Publisher schedules them. Every post is checked against Facebook's monetization
           rules first; posts with problems can't be approved until they're fixed. Request changes to send a post back

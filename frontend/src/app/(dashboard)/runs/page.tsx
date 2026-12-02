@@ -31,7 +31,7 @@ function stagesFor(item: RunItem): StageState[] {
 
 const STAGE_STYLE: Record<StageState, string> = {
   done: "bg-emerald-500 text-white",
-  active: "bg-blue-600 text-white animate-pulse",
+  active: "bg-brand-500 text-white animate-pulse",
   waiting: "bg-amber-400 text-amber-950",
   failed: "bg-red-600 text-white",
   todo: "bg-neutral-200 text-neutral-500",
@@ -39,11 +39,11 @@ const STAGE_STYLE: Record<StageState, string> = {
 const STAGE_ICON: Record<StageState, string> = { done: "✓", active: "…", waiting: "!", failed: "✕", todo: "" };
 
 const STATUS_LABEL: Record<ItemStatus, [string, string]> = {
-  drafting: ["Writing", "bg-blue-100 text-blue-800"],
-  rendering: ["Rendering", "bg-blue-100 text-blue-800"],
+  drafting: ["Writing", "bg-brand-50 text-brand-700"],
+  rendering: ["Rendering", "bg-brand-50 text-brand-700"],
   awaiting_approval: ["Needs your review", "bg-amber-100 text-amber-900"],
-  deciding: ["Applying decision", "bg-blue-100 text-blue-800"],
-  publishing: ["Publishing", "bg-blue-100 text-blue-800"],
+  deciding: ["Applying decision", "bg-brand-50 text-brand-700"],
+  publishing: ["Publishing", "bg-brand-50 text-brand-700"],
   done: ["Done", "bg-emerald-100 text-emerald-800"],
   rejected: ["Rejected", "bg-neutral-200 text-neutral-700"],
   failed: ["Failed", "bg-red-100 text-red-800"],
@@ -83,7 +83,7 @@ export default function RunsPage() {
     <main className="page">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">Agent runs</h1>
+          <h1 className="title">Agent runs</h1>
           <p className="text-sm text-neutral-500">
             Each run: the Strategist plans a batch of videos, then each video goes through script, render, your
             review and publishing.
@@ -186,7 +186,7 @@ function ItemRow({ item }: { item: RunItem }) {
             return null;
           })()}
           {item.status === "awaiting_approval" && (
-            <Link href="/approvals" className="text-xs font-medium text-blue-700 underline">Review →</Link>
+            <Link href="/approvals" className="text-xs font-medium text-brand-600 underline">Review →</Link>
           )}
         </div>
         <p className="mt-0.5 text-xs text-neutral-500">
@@ -222,7 +222,7 @@ function ItemRow({ item }: { item: RunItem }) {
 function PublishChip({ p }: { p: PublishStatus }) {
   const style: Record<PublishStatus["status"], string> = {
     published: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    scheduled: "border-blue-200 bg-blue-50 text-blue-800",
+    scheduled: "border-brand-100 bg-brand-50 text-brand-700",
     queued: "border-neutral-200 bg-neutral-50 text-neutral-700",
     pending: "border-neutral-200 bg-neutral-50 text-neutral-700",
     error: "border-red-200 bg-red-50 text-red-800",

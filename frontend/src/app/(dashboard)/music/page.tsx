@@ -17,7 +17,7 @@ export default function MusicPage() {
   return (
     <main className="page">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">Music</h1>
+        <h1 className="title">Music</h1>
         <p className="text-sm text-neutral-500">
           Background music for reels and videos. Every track needs a licence that allows commercial use on Facebook,
           Instagram and YouTube. Without any tracks, videos use the voiceover alone.

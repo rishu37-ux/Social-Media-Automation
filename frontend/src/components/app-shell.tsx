@@ -8,20 +8,27 @@ import { LangToggle } from "@/components/lang-toggle";
 import { ALL_LINKS, isActive, label, Nav } from "@/components/nav";
 import { t, useLang } from "@/lib/i18n";
 
-function Brand() {
+export function Monogram({ size = "md" }: { size?: "md" | "lg" }) {
+  const box = size === "lg" ? "h-12 w-12 text-2xl rounded-xl" : "h-8 w-8 text-[17px] rounded-lg";
+  return (
+    <span aria-hidden className={`flex shrink-0 items-center justify-center bg-gradient-to-br from-gold-400 to-gold-600 font-display font-semibold text-ink shadow-lift ${box}`}>
+      S
+    </span>
+  );
+}
+
+export function Brand({ light = true }: { light?: boolean }) {
   return (
     <Link href="/overview" className="flex items-center gap-2.5">
-      <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-brand-500 to-violet-500 text-sm font-bold text-white shadow-lift">
-        S
-      </span>
-      <span className="text-[15px] font-semibold tracking-tight">
-        Social <span className="font-normal opacity-70">Studio</span>
+      <Monogram />
+      <span className={`font-display text-[17px] font-semibold tracking-tight ${light ? "text-white" : "text-ink"}`}>
+        Social Studio
       </span>
     </Link>
   );
 }
 
-/** Signature layout: a navy sidebar with every page on desktop, a drawer on phones. */
+/** Signature layout: a midnight-navy sidebar with every page on desktop, a drawer on phones. */
 export function AppShell({ children, userSlot }: { children: React.ReactNode; userSlot: React.ReactNode }) {
   const path = usePathname();
   const [lang] = useLang();
@@ -32,36 +39,37 @@ export function AppShell({ children, userSlot }: { children: React.ReactNode; us
   return (
     <div className="min-h-screen lg:pl-64">
       <aside id="sidebar"
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-ink px-3 py-5 text-white transition-transform duration-200 lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
-        <div className="flex items-center justify-between px-3 pb-6">
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-ink bg-[radial-gradient(120%_60%_at_0%_0%,#1c2d47_0%,transparent_60%)] px-3 py-5 text-white transition-transform duration-200 lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
+        <div className="flex items-center justify-between px-3 pb-7">
           <Brand />
           <button type="button" className="rounded-md p-1 text-white/70 hover:bg-white/10 lg:hidden" onClick={() => setOpen(false)}
             aria-label={t(lang, "menu बंद करें", "Close menu")}>
             <Icon name="close" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto pl-3 pr-0">
+        <div className="min-h-0 flex-1 overflow-y-auto pl-3">
           <div className="-ml-3"><Nav onNavigate={() => setOpen(false)} /></div>
         </div>
-        <p className="px-3 pt-4 text-[11px] leading-relaxed text-white/35">
-          {t(lang, "AI एजेंट योजना बनाते, लिखते और पोस्ट करते हैं। हर पोस्ट आपकी मंज़ूरी से जाती है।",
-            "AI agents plan, write and post. Every post waits for your approval.")}
-        </p>
+        <div className="mx-3 mt-4 border-t border-white/10 pt-4">
+          <p className="text-[11px] leading-relaxed text-white/40">
+            {t(lang, "AI एजेंट योजना बनाते, लिखते और पोस्ट करते हैं। हर पोस्ट आपकी मंज़ूरी से जाती है।",
+              "AI agents plan, write and publish. Every post waits for your approval.")}
+          </p>
+        </div>
       </aside>
-      {open && <div className="fixed inset-0 z-40 bg-ink/40 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} aria-hidden />}
+      {open && <div className="fixed inset-0 z-40 bg-ink/50 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} aria-hidden />}
 
-      <header className="sticky top-0 z-30 border-b border-neutral-200/70 bg-white/80 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-[#e7e3da] bg-paper/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6 lg:px-8">
-          <button type="button" className="-ml-1 rounded-md p-1.5 text-neutral-700 hover:bg-neutral-100 lg:hidden"
+          <button type="button" className="-ml-1 rounded-md p-1.5 text-neutral-700 hover:bg-black/5 lg:hidden"
             onClick={() => setOpen(true)} aria-label={t(lang, "menu खोलें", "Open menu")} aria-expanded={open} aria-controls="sidebar">
             <Icon name="menu" />
           </button>
-          <span className="text-ink lg:hidden"><Brand /></span>
+          <span className="lg:hidden"><Brand light={false} /></span>
           {current && (
             <span className="hidden items-center gap-2 text-sm text-neutral-500 lg:flex">
-              <Icon name={current.icon} className="h-4 w-4" />
-              <span className="font-medium text-neutral-900">{label(lang, current)}</span>
-              <span aria-hidden>·</span>
+              <span className="font-medium text-ink">{label(lang, current)}</span>
+              <span aria-hidden className="text-gold-500">/</span>
               <span>{t(lang, ...current.desc)}</span>
             </span>
           )}

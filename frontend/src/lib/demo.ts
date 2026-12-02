@@ -699,6 +699,9 @@ export const demoApi: StudioApi = {
     }
     return wait(settingsView());
   },
+  teamMembers: () => wait([{ id: "demo-user", email: "you@example.com", is_admin: true, created_at: new Date().toISOString() }]),
+  addTeamMember: (body: { email: string }) => wait({ id: nextId("user"), email: body.email }),
+  changePassword: () => wait({ ok: true }),
   aiProviders: () => wait(DEMO_AI_PROVIDERS),
   aiModels: (provider: string) => {
     const p = DEMO_AI_PROVIDERS.find((x) => x.id === provider);

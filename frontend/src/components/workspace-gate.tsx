@@ -1,11 +1,10 @@
 "use client";
 
-import { useAuth } from "@clerk/nextjs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { DEMO_WORKSPACE } from "@/lib/demo";
-import { WorkspaceContext, readStoredWorkspace, storeWorkspace, useClerkToken } from "@/lib/session";
+import { WorkspaceContext, readStoredWorkspace, storeWorkspace, useClerkToken, useSignedInUser } from "@/lib/session";
 
 /** Resolves which workspace the dashboard acts in, then renders children inside it. */
 export function WorkspaceGate({ children }: { children: React.ReactNode }) {
@@ -16,7 +15,7 @@ export function WorkspaceGate({ children }: { children: React.ReactNode }) {
 }
 
 function ClerkWorkspaceGate({ children }: { children: React.ReactNode }) {
-  const { isLoaded, userId } = useAuth();
+  const { isLoaded, userId } = useSignedInUser();
   const getToken = useClerkToken();
   const client = useMemo(() => api({ getToken }), [getToken]);
   const qc = useQueryClient();

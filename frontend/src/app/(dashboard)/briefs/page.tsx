@@ -31,7 +31,7 @@ export default function BriefsPage() {
   return (
     <main className="page">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">Channel briefs</h1>
+        <h1 className="title">Channel briefs</h1>
         <p className="text-sm text-neutral-500">
           A brief tells the agents what a channel is about. The Strategist plans from it, the Creator writes in its
           tone, and the Publisher posts to its accounts.
@@ -98,7 +98,7 @@ function BriefCard({ brief, accountName, canEdit, isEditing, onEdit, onDeleted }
   });
 
   return (
-    <article className={`card p-4 ${isEditing ? "ring-2 ring-blue-500" : ""}`}>
+    <article className={`card p-4 ${isEditing ? "ring-2 ring-brand-500" : ""}`}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-medium">{brief.niche}</h2>
         {brief.auto_publish ? (
@@ -224,7 +224,7 @@ function BriefForm({ editing, accounts, accountsLoading, onSaved, onCancel }: {
   return (
     <form
       ref={ref}
-      className={`flex scroll-mt-24 flex-col gap-4 card p-4 ${editing ? "ring-2 ring-blue-500" : ""}`}
+      className={`flex scroll-mt-24 flex-col gap-4 card p-4 ${editing ? "ring-2 ring-brand-500" : ""}`}
       onSubmit={(e) => {
         e.preventDefault();
         setCreated(null);
@@ -284,7 +284,7 @@ function BriefForm({ editing, accounts, accountsLoading, onSaved, onCancel }: {
         {accountsLoading && <p className="text-sm text-neutral-500">Loading accounts…</p>}
         {!accountsLoading && usable.length === 0 && (
           <p className="text-sm text-neutral-600">
-            No connected accounts. <Link href="/accounts" className="text-blue-700 underline">Connect one</Link> first.
+            No connected accounts. <Link href="/accounts" className="text-brand-600 underline">Connect one</Link> first.
           </p>
         )}
         {usable.map((a) => (

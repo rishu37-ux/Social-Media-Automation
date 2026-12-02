@@ -13,33 +13,43 @@ vertical videos to **YouTube Shorts, Instagram Reels and Facebook Reels**.
 * **Views goal tracker:** e.g. 10,00,000 views in 30 days, with daily progress and the pace still needed (Analytics page)
 * **Dashboard:** Next.js (`frontend/`)
 
-## Try the dashboard (demo mode)
+## Start it (ready to use)
 
-No keys, database or backend needed. Sample data, with simulated agents:
-
-```bash
-cd frontend && npm install && npm run demo
-```
-
-Open http://localhost:3000. It opens on the **Dashboard**: views, engagement, goal, per-platform funnels, top
-posts, what the agents are doing now, and a tile for every page. **Start** pick Facebook, Instagram or YouTube and it walks you
-through only that platform's steps, one at a time, in Hindi or English (toggle at the top). On **Agent runs**, click **Start run** to watch the Strategist plan
-and each video move through Creator → Render → Review. Approve or send videos back on
-**Approvals**. **Briefs** lets you create, edit and delete channel briefs (including which post
-formats to use), and start a run from one. Every post has an **Activity** timeline: who did what and when
-(planned, drafted, rules check, rendered, your decision, queued, published, errors). **Analytics** shows a sample 30-day views goal. Demo mode is
-compiled out of production builds.
-
-## Quick start (local)
+You need [Docker](https://docs.docker.com/get-docker/). Then, in this folder:
 
 ```bash
-cp .env.example .env    # fill in API keys; generate TOKEN_ENCRYPTION_KEY below
-python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
-docker compose up --build
+./start.sh
 ```
 
-`docker compose up` runs the `migrate` service first (Alembic, then LangGraph's
-checkpoint tables); the API and workers start once it succeeds.
+The first run creates `.env` with a fresh encryption key (back it up), then builds and starts everything:
+database, Redis, API, agent and publishing workers, scheduler and the dashboard. Open
+http://localhost:3000:
+
+1. **Create your admin account.** The first person to open the portal becomes its admin. No outside sign-up
+   service is needed; the admin adds the rest of the team under **Team & account**.
+2. **Get started** walks you through the rest, one platform at a time: choose an AI model and paste its key,
+   add a free Pexels or Pixabay key, create the Facebook developer app, connect your Page, describe it, set a
+   goal and start the first run.
+3. The **Dashboard** shows views, engagement, goals, each platform's funnel, top posts and what the agents are
+   doing; every post has an activity log.
+
+**Putting it on the internet.** Facebook and Instagram fetch videos and photos from your server, so to publish,
+run it on a server with a domain and https in front (any reverse proxy such as Caddy or nginx), set
+`PUBLIC_BASE_URL` (the API) and `FRONTEND_URL` (the dashboard) in `.env` to those addresses, and run
+`./start.sh` again. Media is kept on the server's disk by default; add Cloudflare R2 or S3 keys in the portal to
+use those instead.
+
+The interface is in English, with a Hindi toggle at the top.
+
+### Sign-in options
+
+`AUTH_MODE=local` (default) uses the portal's own email and password accounts. To use Clerk instead, set
+`AUTH_MODE=clerk`, `CLERK_ISSUER`, `CLERK_SECRET_KEY` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` in `.env`.
+
+### Demo mode (for development)
+
+Sample data and simulated agents, no backend: `cd frontend && npm install && npm run demo`. It is compiled out
+of production builds.
 
 ### Database migrations
 
@@ -102,7 +112,7 @@ keys (encrypted; each with a **Test connection** button). The **Music** page man
 bootstrap settings stay in `.env`: `DATABASE_URL`, `CHECKPOINT_DB_URL`, `REDIS_URL`, `TOKEN_ENCRYPTION_KEY`,
 `PUBLIC_BASE_URL`, `FRONTEND_URL` and the Clerk keys. Values in `.env` still work as fallbacks.
 
-## Auth (Clerk)
+## Optional: sign in with Clerk (AUTH_MODE=clerk)
 
 1. Create a Clerk application; copy the keys into `frontend/.env.local` (see `frontend/.env.local.example`).
 2. Set `CLERK_ISSUER` in `.env` to the app's Frontend API URL (Clerk Dashboard → API keys).

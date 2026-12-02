@@ -1,5 +1,6 @@
 // Typed fetch wrapper. Run `npm run gen:api` to regenerate types from FastAPI's OpenAPI schema.
 import { demoApi } from "./demo";
+import { type LocalSession, UNAUTHORIZED_EVENT } from "./auth";
 import type { GetToken, Workspace } from "./session";
 
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -183,6 +184,8 @@ export interface SetupStep {
 export interface SetupStatus {
   steps: SetupStep[];
   redirect_urls: { meta: string; google: string };
+  /** Where media is kept: this server's disk ("local") or S3/R2; `public` when platforms can reach it. */
+  storage?: { backend: "local" | "s3"; public: boolean; public_base_url: string };
   is_admin: boolean;
 }
 
@@ -275,12 +278,35 @@ async function request<T>(path: string, auth: ApiAuth, init: RequestInit = {}): 
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
 
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
+  if (res.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
+/** Sign-in endpoints (AUTH_MODE=local); they need no token. */
+async function open<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
+  return res.json() as Promise<T>;
+}
+
+export const authApi = {
+  status: () => open<{ mode: "local" | "clerk"; needs_first_user: boolean }>("/api/auth/status"),
+  register: (email: string, password: string, workspace_name: string) =>
+    open<LocalSession>("/api/auth/register", { email, password, workspace_name }),
+  login: (email: string, password: string) => open<LocalSession>("/api/auth/login", { email, password }),
+};
+
+export interface TeamMember { id: string; email: string; is_admin: boolean; created_at: string }
+
 const httpApi = (auth: ApiAuth) => ({
+  teamMembers: () => request<TeamMember[]>("/api/auth/users", auth),
+  addTeamMember: (body: { email: string; password: string; workspace_id?: string; role: string }) =>
+    request<{ id: string; email: string }>("/api/auth/users", auth, { method: "POST", body: JSON.stringify(body) }),
+  changePassword: (current_password: string, new_password: string) =>
+    request<{ ok: boolean }>("/api/auth/password", auth, { method: "POST", body: JSON.stringify({ current_password, new_password }) }),
   myWorkspaces: () => request<Workspace[]>("/api/me/workspaces", auth),
   createWorkspace: (name: string) =>
     request<Workspace>("/api/me/workspaces", auth, { method: "POST", body: JSON.stringify({ name }) }),

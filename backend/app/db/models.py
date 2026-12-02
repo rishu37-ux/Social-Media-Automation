@@ -49,12 +49,15 @@ class Workspace(Base):
 
 
 class User(Base):
-    """Local mirror of a Clerk user, created on first authenticated request."""
+    """A person who signs in: a Clerk user (mirrored on first request) or a local account."""
     __tablename__ = "users"
     id: Mapped[uuid.UUID] = _id()
     clerk_user_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     # Installation admin: manages keys on the Setup page. The first user to sign in gets it.
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Local sign-in only (AUTH_MODE=local); Clerk users have neither.
+    email: Mapped[str | None] = mapped_column(String(254), unique=True)
+    password_hash: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

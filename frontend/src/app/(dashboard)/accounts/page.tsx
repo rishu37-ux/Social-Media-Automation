@@ -26,7 +26,7 @@ export default function AccountsPage() {
 
   return (
     <main className="page">
-      <h1 className="text-2xl font-semibold tracking-tight text-ink">Connected accounts</h1>
+      <h1 className="title">Connected accounts</h1>
       <ul className="divide-y card">
         {accounts.data?.map((a) => (
           <li key={a.id} className="flex items-center justify-between px-4 py-3 text-sm">

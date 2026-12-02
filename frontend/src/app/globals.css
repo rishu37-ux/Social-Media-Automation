@@ -2,8 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+input[type="checkbox"], input[type="radio"] {
+  accent-color: #0e1a2b;
+}
+
 body {
-  @apply bg-[#f6f7fb] font-sans text-neutral-900 antialiased;
+  @apply bg-paper font-sans text-neutral-900 antialiased;
   font-feature-settings: "cv11", "ss01";
 }
 
@@ -13,7 +17,10 @@ body {
       placeholder:text-neutral-400 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-100;
   }
   .card {
-    @apply rounded-2xl border border-neutral-200/80 bg-white shadow-card;
+    @apply rounded-2xl border border-[#e7e3da] bg-white shadow-card;
+  }
+  .title {
+    @apply font-display text-[28px] font-semibold leading-tight tracking-tight text-ink sm:text-[32px];
   }
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition
@@ -26,7 +33,7 @@ body {
     @apply btn border border-neutral-300 bg-white text-neutral-800 hover:border-neutral-400 hover:bg-neutral-50;
   }
   .eyebrow {
-    @apply text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-500;
+    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-gold-600;
   }
   .page {
     @apply flex flex-col gap-6 p-4 sm:p-6 lg:p-8;

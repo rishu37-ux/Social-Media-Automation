@@ -25,6 +25,7 @@ export const NAV_GROUPS: { hi: string; en: string; links: NavLink[] }[] = [
     { href: "/accounts", icon: "link", hi: "Accounts", en: "Accounts", desc: ["Facebook, Instagram, YouTube", "Facebook, Instagram, YouTube"] },
     { href: "/music", icon: "music", hi: "म्यूज़िक", en: "Music", desc: ["लाइसेंस वाले tracks", "Licensed tracks"] },
     { href: "/setup", icon: "gear", hi: "सारी सेटिंग", en: "All settings", desc: ["हर चाबी एक जगह", "Every key in one place"] },
+    { href: "/team", icon: "users", hi: "टीम और account", en: "Team & account", desc: ["लोग जोड़ें, password बदलें", "Add people, change password"] },
   ] },
 ];
 export const ALL_LINKS = NAV_GROUPS.flatMap((g) => g.links);
@@ -39,15 +40,15 @@ export function Nav({ onNavigate }: { onNavigate?: () => void }) {
     <nav className="flex flex-col gap-6" aria-label={t(lang, "मुख्य menu", "Main")}>
       {NAV_GROUPS.map((g) => (
         <div key={g.en} className="flex flex-col gap-0.5">
-          <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/40">{t(lang, g.hi, g.en)}</p>
+          <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-gold-400/70">{t(lang, g.hi, g.en)}</p>
           {g.links.map((l) => {
             const active = isActive(path, l.href);
             return (
               <Link key={l.href} href={l.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
-                className={`group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${active
-                  ? "bg-white/10 font-medium text-white" : "text-white/65 hover:bg-white/5 hover:text-white"}`}>
-                {active && <span aria-hidden className="absolute inset-y-1.5 -left-3 w-1 rounded-r-full bg-brand-500" />}
-                <Icon name={l.icon} className={`h-[18px] w-[18px] ${active ? "text-brand-100" : "text-white/50 group-hover:text-white/80"}`} />
+                className={`group relative flex items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] transition ${active
+                  ? "bg-white/[0.07] font-medium text-white" : "text-white/60 hover:bg-white/[0.04] hover:text-white"}`}>
+                {active && <span aria-hidden className="absolute inset-y-1.5 -left-3 w-[3px] rounded-r-full bg-gold-400" />}
+                <Icon name={l.icon} className={`h-[18px] w-[18px] ${active ? "text-gold-400" : "text-white/45 group-hover:text-white/80"}`} />
                 {label(lang, l)}
               </Link>
             );

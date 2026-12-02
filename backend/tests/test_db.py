@@ -752,3 +752,83 @@ def test_activity_log(monkeypatch):
     with pytest.raises(HTTPException) as e:
         run(runs.item_activity(item_id, other))
     assert e.value.status_code == 404
+
+
+def test_local_accounts(monkeypatch):
+    from fastapi import HTTPException
+
+    from app.api.deps import AuthUser
+    from app.api.routes import auth
+    from app.core import local_auth
+    from app.db import repo
+
+    class FakeRedis:
+        def __init__(self):
+            self.n = {}
+
+        async def incr(self, k):
+            self.n[k] = self.n.get(k, 0) + 1
+            return self.n[k]
+
+        async def expire(self, k, s):
+            pass
+
+        async def delete(self, k):
+            self.n.pop(k, None)
+    monkeypatch.setattr(auth, "redis", FakeRedis())
+    monkeypatch.setattr(auth.get_settings(), "auth_mode", "local")
+    req = type("R", (), {"client": type("C", (), {"host": "1.2.3.4"})()})()
+    from sqlalchemy import text
+
+    from app.db.session import SessionLocal
+
+    async def wipe():
+        async with SessionLocal() as db:
+            await db.execute(text("DELETE FROM users"))
+            await db.commit()
+    run(wipe())
+    assert run(auth.status()) == {"mode": "local", "needs_first_user": True}
+    first = run(auth.register_first_user(auth.FirstAccount(email=" Owner@Example.com ", password="s3cret-pass",
+                                                            workspace_name="Cosmos")))
+    assert first["is_admin"] and first["email"] == "owner@example.com"
+    assert run(auth.status())["needs_first_user"] is False
+    with pytest.raises(HTTPException) as e:  # only the very first account can sign itself up
+        run(auth.register_first_user(auth.FirstAccount(email="x@example.com", password="another-pass")))
+    assert e.value.status_code == 403
+
+    session = run(auth.login(auth.Credentials(email="owner@example.com", password="s3cret-pass"), req))
+    subject = local_auth.verify_token(session["token"])["sub"]
+    owner = run(repo.get_local_user(subject))
+    assert owner["is_admin"]
+    workspaces = run(repo.list_workspaces(owner["id"]))
+    assert [(w["name"], w["role"]) for w in workspaces] == [("Cosmos", "owner")]
+    with pytest.raises(HTTPException) as e:
+        run(auth.login(auth.Credentials(email="owner@example.com", password="wrong"), req))
+    assert e.value.status_code == 401
+
+    admin = AuthUser(user_id=owner["id"], clerk_user_id=subject, session_id=None, is_admin=True)
+    run(auth.add_user(auth.NewMember(email="editor@example.com", password="editor-pass",
+                                     workspace_id=uuid.UUID(workspaces[0]["id"]), role="editor"), admin))
+    with pytest.raises(HTTPException) as e:
+        run(auth.add_user(auth.NewMember(email="editor@example.com", password="editor-pass"), admin))
+    assert e.value.status_code == 409
+    ed = run(auth.login(auth.Credentials(email="editor@example.com", password="editor-pass"), req))
+    assert ed["is_admin"] is False
+    ed_user = run(repo.get_local_user(local_auth.verify_token(ed["token"])["sub"]))
+    assert run(repo.get_role(ed_user["id"], uuid.UUID(workspaces[0]["id"]))) == "editor"
+    assert [u["email"] for u in run(auth.list_users(admin))] == ["owner@example.com", "editor@example.com"]
+
+    me = AuthUser(user_id=ed_user["id"], clerk_user_id="x", session_id=None)
+    with pytest.raises(HTTPException):
+        run(auth.change_password(auth.PasswordChange(current_password="nope", new_password="newer-pass"), me))
+    run(auth.change_password(auth.PasswordChange(current_password="editor-pass", new_password="newer-pass"), me))
+    assert run(auth.login(auth.Credentials(email="editor@example.com", password="newer-pass"), req))["token"]
+
+    for _ in range(auth.MAX_ATTEMPTS):  # throttled after too many failures
+        with pytest.raises(HTTPException):
+            run(auth.login(auth.Credentials(email="owner@example.com", password="bad"), req))
+    with pytest.raises(HTTPException) as e:
+        run(auth.login(auth.Credentials(email="owner@example.com", password="s3cret-pass"), req))
+    assert e.value.status_code == 429
+    run(wipe())
+

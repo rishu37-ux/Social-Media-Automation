@@ -26,6 +26,7 @@ class FakeJWKS:
 @pytest.fixture(autouse=True)
 def clerk_env(monkeypatch):
     s = get_settings()
+    monkeypatch.setattr(s, "auth_mode", "clerk")
     monkeypatch.setattr(s, "clerk_issuer", ISSUER)
     monkeypatch.setattr(s, "frontend_url", ORIGIN)
     monkeypatch.setattr(s, "clerk_authorized_parties", [])

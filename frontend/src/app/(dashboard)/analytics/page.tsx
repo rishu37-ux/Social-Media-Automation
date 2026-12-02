@@ -72,7 +72,7 @@ function Goals() {
     <section className="flex flex-col gap-3" aria-label="Views goals">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">Views goal</h1>
+          <h1 className="title">Views goal</h1>
           <p className="text-sm text-neutral-500">
             Track a target such as 10,00,000 views in 30 days, and how many views each remaining day needs.
           </p>

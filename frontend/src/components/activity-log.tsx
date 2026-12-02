@@ -135,7 +135,7 @@ export function ActivityLog({ itemId }: { itemId: string }) {
             </div>
             <p className="text-sm">
               {describe(e, lang)}
-              {link && <> · <a href={link} target="_blank" rel="noreferrer" className="text-blue-700 underline">{t(lang, "पोस्ट देखें", "open post")}</a></>}
+              {link && <> · <a href={link} target="_blank" rel="noreferrer" className="text-brand-600 underline">{t(lang, "पोस्ट देखें", "open post")}</a></>}
             </p>
             {e.kind === "rules_blocked" && (e.data?.issues ?? []).some((i: { excerpt?: string }) => i.excerpt) && (
               <p className="text-xs text-red-800">
@@ -157,7 +157,7 @@ export function ActivityToggle({ itemId }: { itemId: string }) {
   return (
     <div>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
-        className="text-xs font-medium text-blue-700 underline">
+        className="text-xs font-medium text-brand-600 underline">
         {open ? t(lang, "गतिविधि छुपाएँ", "Hide activity") : t(lang, "गतिविधि देखें", "Activity")}
       </button>
       {open && <ActivityLog itemId={itemId} />}

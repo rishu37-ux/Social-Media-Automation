@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -12,6 +13,15 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
     frontend_url: str = "http://localhost:3000"
     token_encryption_key: str
+
+    # "local": the portal's own email + password sign-in (no outside account needed).
+    # "clerk": sign in with Clerk (set CLERK_ISSUER and the frontend's Clerk keys).
+    auth_mode: Literal["local", "clerk"] = "local"
+    # Signs local sign-in sessions. Blank: derived from TOKEN_ENCRYPTION_KEY.
+    auth_secret: str = ""
+    # Where rendered media lives. "auto": S3/R2 when its keys are saved in the portal, else this server's disk.
+    storage_backend: Literal["auto", "s3", "local"] = "auto"
+    media_dir: str = "/data/media"
 
     # Clerk: issuer is your Frontend API URL (Dashboard -> API keys), e.g.
     # https://clerk.yourdomain.com or https://<slug>.clerk.accounts.dev

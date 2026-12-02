@@ -23,10 +23,10 @@ const short = (iso: string) => new Date(iso.length === 10 ? `${iso}T00:00:00` : 
   .toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
 const STATE_LABEL: Record<PlatformPost["state"], [string, string]> = {
-  creating: ["Being created", "bg-blue-100 text-blue-800"],
+  creating: ["Being created", "bg-brand-50 text-brand-700"],
   review: ["Needs review", "bg-amber-100 text-amber-900"],
-  publishing: ["Publishing", "bg-blue-100 text-blue-800"],
-  scheduled: ["Scheduled", "bg-blue-100 text-blue-800"],
+  publishing: ["Publishing", "bg-brand-50 text-brand-700"],
+  scheduled: ["Scheduled", "bg-brand-50 text-brand-700"],
   published: ["Published", "bg-emerald-100 text-emerald-800"],
   rejected: ["Rejected", "bg-neutral-200 text-neutral-700"],
   failed: ["Failed", "bg-red-100 text-red-800"],
@@ -63,7 +63,7 @@ export default function FunnelsPage() {
   return (
     <main className="page">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">Funnels</h1>
+        <h1 className="title">Funnels</h1>
         <p className="text-sm text-neutral-500">
           Each platform separately: how many planned posts were created, approved, scheduled and published in the
           last 30 days, and how they performed.
@@ -97,7 +97,7 @@ function Overview({ d, color, label }: { d: PlatformOverview; color: string; lab
         {d.accounts.length ? (
           <>Account: <span className="font-medium text-neutral-900">{d.accounts.map((a) => a.display_name).join(", ")}</span></>
         ) : (
-          <>No {label} account connected. <Link href="/accounts" className="text-blue-700 underline">Connect one</Link> to publish here.</>
+          <>No {label} account connected. <Link href="/accounts" className="text-brand-600 underline">Connect one</Link> to publish here.</>
         )}
       </p>
 
@@ -129,9 +129,9 @@ function Overview({ d, color, label }: { d: PlatformOverview; color: string; lab
             </ol>
           )}
           <div className="mt-4 flex flex-wrap gap-2 border-t pt-3 text-xs">
-            <Chip label="Being created" value={d.now.creating} cls="bg-blue-50 text-blue-900" />
+            <Chip label="Being created" value={d.now.creating} cls="bg-brand-50 text-brand-700" />
             <Chip label="Needs review" value={d.now.review} cls="bg-amber-50 text-amber-900" href="/approvals" />
-            <Chip label="Waiting to publish" value={d.now.waiting_to_publish} cls="bg-blue-50 text-blue-900" />
+            <Chip label="Waiting to publish" value={d.now.waiting_to_publish} cls="bg-brand-50 text-brand-700" />
             <Chip label="Rejected" value={d.now.rejected} cls="bg-neutral-100 text-neutral-700" />
             <Chip label="Failed" value={d.now.failed} cls="bg-red-50 text-red-800" />
           </div>
@@ -213,7 +213,7 @@ function Overview({ d, color, label }: { d: PlatformOverview; color: string; lab
             })}
           </ul>
           {d.posts.length > 12 && (
-            <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-2 text-sm text-blue-700 underline">
+            <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-2 text-sm text-brand-600 underline">
               {showAll ? "Show fewer" : `Show all ${d.posts.length}`}
             </button>
           )}

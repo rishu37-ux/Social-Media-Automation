@@ -9,8 +9,9 @@ const protect = clerkMiddleware(async (auth, req) => {
   if (!isPublicRoute(req)) await auth.protect();
 });
 
-// DEMO is always false in production builds (see lib/demo-flag.ts).
-export default DEMO ? () => NextResponse.next() : protect;
+// DEMO is always false in production builds (see lib/demo-flag.ts). With the built-in sign-in
+// (AUTH_MODE=local) the pages check the session in the browser and the API checks every request.
+export default DEMO || process.env.NEXT_PUBLIC_AUTH_MODE !== "clerk" ? () => NextResponse.next() : protect;
 
 export const config = {
   matcher: [

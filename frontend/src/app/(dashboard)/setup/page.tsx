@@ -11,7 +11,7 @@ const HELP: Record<string, React.ReactNode> = {
   ai: (
     <>
       The AI behind the agents. Choose the provider and paste its key; the easiest place is{" "}
-      <Link href="/ai" className="text-blue-700 underline">AI, voice &amp; video</Link>, which also lists models.
+      <Link href="/ai" className="text-brand-600 underline">AI, voice &amp; video</Link>, which also lists models.
     </>
   ),
   voice: <>Voice for videos. &quot;auto&quot; uses ElevenLabs when its key is saved, else free Edge voices.</>,
@@ -40,7 +40,7 @@ export default function SetupPage() {
   return (
     <main className="page">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">Setup</h1>
+        <h1 className="title">Setup</h1>
         <p className="text-sm text-neutral-500">
           Everything Social Studio needs, in one place. Keys you save here are encrypted and never shown again in
           full.
@@ -66,7 +66,7 @@ export default function SetupPage() {
                   <span className={s.done ? "text-neutral-500" : ""}>{s.title}</span>
                   {s.optional && <span className="text-xs text-neutral-400">optional</span>}
                   {!s.done && (
-                    <Link href={s.href} className="ml-auto text-xs font-medium text-blue-700 underline">
+                    <Link href={s.href} className="ml-auto text-xs font-medium text-brand-600 underline">
                       Open →
                     </Link>
                   )}
@@ -181,7 +181,7 @@ function MetaSteps({ redirect }: { redirect?: string }) {
         <li>Add the product <b>Facebook Login for Business</b>.</li>
         <li>In its settings, add the redirect URL below under <b>Valid OAuth Redirect URIs</b>.</li>
         <li>Copy the <b>App ID</b> and <b>App secret</b> (App settings → Basic) into the fields below, then Save and Test.</li>
-        <li>Open <Link href="/accounts" className="text-blue-700 underline">Accounts</Link> and connect your Facebook Page.</li>
+        <li>Open <Link href="/accounts" className="text-brand-600 underline">Accounts</Link> and connect your Facebook Page.</li>
       </ol>
       <p className="text-xs text-neutral-500">
         For your own Page you can keep the app in Development mode: you&apos;re its admin, so no App Review is

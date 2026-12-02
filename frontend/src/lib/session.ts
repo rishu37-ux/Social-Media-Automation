@@ -2,6 +2,7 @@
 
 import { useAuth } from "@clerk/nextjs";
 import { createContext, useCallback, useContext } from "react";
+import { AUTH_MODE, useLocalAuth } from "./auth";
 import { DEMO } from "./demo-flag";
 
 export type GetToken = () => Promise<string>;
@@ -28,9 +29,31 @@ export const WorkspaceContext = createContext<{ workspace: Workspace } | null>(n
 const demoToken: GetToken = async () => "demo";
 
 export function useClerkToken(): GetToken {
-  // DEMO is a build-time constant, so the hook order is the same on every render.
+  // DEMO and AUTH_MODE are build-time constants, so the hook order is the same on every render.
   if (DEMO) return demoToken;
+  if (AUTH_MODE === "local") return useLocalToken();
   return useClerkTokenFromClerk();
+}
+
+function useLocalToken(): GetToken {
+  const { session } = useLocalAuth();
+  const token = session?.token;
+  return useCallback(async () => {
+    if (!token) throw new Error("Not signed in");
+    return token;
+  }, [token]);
+}
+
+/** Who is signed in, for either sign-in mode: { isLoaded, userId }. */
+export function useSignedInUser(): { isLoaded: boolean; userId: string | null | undefined } {
+  if (AUTH_MODE === "local") {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    const { ready, session } = useLocalAuth();
+    return { isLoaded: ready, userId: session?.email ?? null };
+  }
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const { isLoaded, userId } = useAuth();
+  return { isLoaded, userId };
 }
 
 function useClerkTokenFromClerk(): GetToken {

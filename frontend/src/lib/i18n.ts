@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 
-/** Interface language for the Start guide and activity logs. Remembered per browser. */
+/** Interface language. English by default; Hindi is an option on the toggle. Remembered per browser. */
 export type Lang = "hi" | "en";
-const KEY = "studio:lang";
+const KEY = "studio:language";
 const EVENT = "studio:lang-change";
 
 function read(): Lang {
@@ -14,11 +14,11 @@ function read(): Lang {
   } catch {
     /* storage unavailable */
   }
-  return typeof navigator !== "undefined" && navigator.language?.toLowerCase().startsWith("en-us") ? "en" : "hi";
+  return "en";
 }
 
 export function useLang(): [Lang, (l: Lang) => void] {
-  const [lang, setLang] = useState<Lang>("hi");
+  const [lang, setLang] = useState<Lang>("en");
   useEffect(() => {
     setLang(read());
     const on = () => setLang(read());

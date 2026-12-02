@@ -72,7 +72,7 @@ export default function OverviewPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">{t(lang, "पिछले 30 दिन", "Last 30 days")}</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink sm:text-[28px]">
+          <h1 className="title mt-1">
             {t(lang, "आपका dashboard", "Your dashboard")}
           </h1>
         </div>
@@ -121,7 +121,15 @@ export default function OverviewPage() {
               <span key={p.id} className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded" style={{ background: p.color }} />{p.name}</span>
             ))}
           </div>
-          <div className="mt-3 h-64">
+          <div className="relative mt-3 h-64">
+            {!daily.isLoading && rows.every((r) => dayTotal(r) === 0) && (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center">
+                <p className="font-medium text-ink">{t(lang, "अभी कोई views नहीं", "No views yet")}</p>
+                <p className="mt-1 max-w-xs text-sm text-neutral-500">
+                  {t(lang, "पोस्टें छपने के बाद यहाँ रोज़ के views दिखेंगे।", "Daily views appear here once your posts are published.")}
+                </p>
+              </div>
+            )}
             <ResponsiveContainer>
               <LineChart data={rows} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid vertical={false} stroke="#eceef3" />

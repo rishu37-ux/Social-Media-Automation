@@ -44,6 +44,75 @@ async def get_or_create_user_with_role(clerk_user_id: str) -> tuple[uuid.UUID, b
         return user_id, is_admin
 
 
+async def get_local_user(subject: str) -> dict | None:
+    async with SessionLocal() as db:
+        row = (await db.execute(select(User.id, User.is_admin, User.email)
+                                .where(User.clerk_user_id == subject, User.password_hash.is_not(None)))).first()
+    return {"id": row.id, "is_admin": row.is_admin, "email": row.email} if row else None
+
+
+async def find_login(email: str) -> dict | None:
+    async with SessionLocal() as db:
+        row = (await db.execute(select(User.clerk_user_id, User.password_hash, User.is_admin)
+                                .where(User.email == email))).first()
+    return {"subject": row.clerk_user_id, "password_hash": row.password_hash, "is_admin": row.is_admin} if row else None
+
+
+async def create_local_user(email: str, password_hash: str, *, first_admin: bool,
+                            workspace_name: str | None = None) -> dict | None:
+    """New local account. first_admin=True only succeeds on an installation with no users yet
+    (returns None otherwise); that account becomes the admin and owner of `workspace_name`."""
+    subject = f"local:{uuid.uuid4()}"
+    async with SessionLocal() as db:
+        if first_admin:
+            await db.execute(text("SELECT pg_advisory_xact_lock(4242001)"))  # one first-run signup at a time
+            if (await db.execute(select(User.id).limit(1))).first():
+                return None
+        if (await db.execute(select(User.id).where(User.email == email))).first():
+            raise ValueError("An account with this email already exists")
+        user_id = (await db.execute(insert(User).values(
+            clerk_user_id=subject, email=email, password_hash=password_hash, is_admin=first_admin)
+            .returning(User.id))).scalar_one()
+        workspace_id = None
+        if workspace_name:
+            workspace_id = (await db.execute(insert(Workspace).values(name=workspace_name)
+                                             .returning(Workspace.id))).scalar_one()
+            await db.execute(insert(Membership).values(user_id=user_id, workspace_id=workspace_id, role="owner"))
+        await db.commit()
+    return {"id": user_id, "subject": subject, "workspace_id": workspace_id}
+
+
+async def list_local_users() -> list[dict]:
+    async with SessionLocal() as db:
+        rows = (await db.execute(select(User.id, User.email, User.is_admin, User.created_at)
+                                 .where(User.email.is_not(None)).order_by(User.created_at))).all()
+    return [{"id": str(r.id), "email": r.email, "is_admin": r.is_admin, "created_at": r.created_at.isoformat()}
+            for r in rows]
+
+
+async def set_password(user_id: uuid.UUID, password_hash: str) -> None:
+    async with SessionLocal() as db:
+        await db.execute(update(User).where(User.id == user_id).values(password_hash=password_hash))
+        await db.commit()
+
+
+async def password_hash_of(user_id: uuid.UUID) -> str | None:
+    async with SessionLocal() as db:
+        return (await db.execute(select(User.password_hash).where(User.id == user_id))).scalar()
+
+
+async def add_member(workspace_id: uuid.UUID, user_id: uuid.UUID, role: str) -> None:
+    async with SessionLocal() as db:
+        await db.execute(insert(Membership).values(user_id=user_id, workspace_id=workspace_id, role=role)
+                         .on_conflict_do_update(index_elements=["user_id", "workspace_id"], set_={"role": role}))
+        await db.commit()
+
+
+async def any_users() -> bool:
+    async with SessionLocal() as db:
+        return (await db.execute(select(User.id).limit(1))).first() is not None
+
+
 async def get_or_create_user(clerk_user_id: str) -> uuid.UUID:
     return (await get_or_create_user_with_role(clerk_user_id))[0]
 

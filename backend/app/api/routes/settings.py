@@ -86,8 +86,9 @@ async def _test_ai() -> str:
     try:
         models = await list_models()
     except Exception as exc:
-        if getattr(exc, "status_code", None) in (401, 403):
-            raise ValueError(f"{cfg.provider.name} rejected the key") from None
+        status = getattr(exc, "status_code", None)
+        if status in (401, 403) or (status == 400 and "key" in str(exc).lower()):
+            raise ValueError(f"{cfg.provider.name} rejected this API key. Copy it again from the provider's site") from None
         raise ValueError(f"Couldn't reach {cfg.provider.name}: {exc}") from None
     if models and cfg.model not in models and cfg.provider.id not in ("openrouter",):
         return (f"{cfg.provider.name} key works, but it doesn't list the model {cfg.model!r}. "
@@ -96,6 +97,25 @@ async def _test_ai() -> str:
 
 
 async def _test_storage() -> str:
+    from app.pipeline import storage
+
+    if storage.backend() == "local":
+        import os
+        import tempfile
+
+        def probe():
+            with tempfile.NamedTemporaryFile(delete=False) as f:
+                f.write(b"ok")
+            try:
+                storage.upload_file(f.name, "_check/probe.txt", "text/plain")
+                storage.delete_object("_check/probe.txt")
+            finally:
+                os.remove(f.name)
+        await asyncio.to_thread(probe)
+        if not storage.publicly_reachable():
+            return ("Saving media on this server works. To publish, the server must be on the internet "
+                    "(set PUBLIC_BASE_URL to its https address), or add Cloudflare R2 / S3 keys here")
+        return "Media is saved on this server and served from " + get_settings().public_base_url
     bucket = setting("s3_bucket")
     if not bucket:
         raise ValueError("No bucket name saved")
@@ -157,7 +177,11 @@ async def _test_voice() -> str:
         return f"Piper voice {voice} is installed (free, offline)"
     import edge_tts
 
-    voices = await edge_tts.list_voices()
+    try:
+        voices = await edge_tts.list_voices()
+    except Exception as exc:
+        raise ValueError(f"Couldn't reach the free Edge voice service from this server ({exc}). "
+                         "Choose Piper (offline) or ElevenLabs instead") from None
     if not any(v["ShortName"] == voice for v in voices):
         raise ValueError(f"Edge has no voice called {voice!r}")
     return f"Free Edge voice works (Hindi posts: {voice})"
@@ -231,6 +255,10 @@ async def setup_checklist(p: Principal = Depends(current_principal)):
 
     vals = await asyncio.to_thread(lambda: {k: setting(k) for k in BY_KEY})
     ai_ok = await asyncio.to_thread(ai_ready)
+    from app.pipeline import storage
+
+    storage_ok = bool(vals["s3_bucket"] and vals["aws_access_key_id"] and vals["aws_secret_access_key"]) or (
+        await asyncio.to_thread(storage.backend) == "local" and storage.publicly_reachable())
     async with SessionLocal() as db:
         fb_pages = (await db.execute(select(func.count()).select_from(SocialAccount).where(
             SocialAccount.workspace_id == p.workspace_id, SocialAccount.platform == "facebook",
@@ -243,8 +271,8 @@ async def setup_checklist(p: Principal = Depends(current_principal)):
     base = get_settings().public_base_url.rstrip("/")
     steps = [
         ("ai", "Choose an AI model and add its key", ai_ok, False, "/ai"),
-        ("storage", "Connect media storage (S3 or R2)",
-         bool(vals["s3_bucket"] and vals["aws_access_key_id"] and vals["aws_secret_access_key"]), False, "/setup#storage"),
+        ("storage", "Media storage: this server (when it's on the internet) or S3 / R2", storage_ok, False,
+         "/setup#storage"),
         ("pexels", "Add a free Pexels or Pixabay key for stock photos and video",
          bool(vals["pexels_api_key"] or vals["pixabay_api_key"]), False, "/ai#visuals"),
         ("meta_app", "Add your Meta app ID and secret", bool(vals["meta_app_id"] and vals["meta_app_secret"]), False,
@@ -260,4 +288,6 @@ async def setup_checklist(p: Principal = Depends(current_principal)):
         "redirect_urls": {"meta": f"{base}/api/accounts/meta/callback",
                           "google": f"{base}/api/accounts/youtube/callback"},
         "is_admin": p.is_admin,
+        "storage": {"backend": await asyncio.to_thread(storage.backend), "public": storage.publicly_reachable(),
+                    "public_base_url": base},
     }

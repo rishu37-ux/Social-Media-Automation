@@ -109,7 +109,7 @@ export default function StartPage() {
   return (
     <main className="page mx-auto w-full max-w-3xl">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">{t(lang, "शुरू करें", "Get started")}</h1>
+        <h1 className="title">{t(lang, "शुरू करें", "Get started")}</h1>
         <p className="mt-1 text-base text-neutral-600">
           {t(lang, "आप कहाँ पोस्ट करना चाहते हैं? एक चुनें। हम एक-एक कदम बताएँगे।",
             "Where do you want to post? Pick one. We'll guide you one step at a time.")}
@@ -238,8 +238,18 @@ function StepBody({ id, lang, platform, isAdmin, setup, settings, account, brief
     case "storage":
       return (
         <>
-          <Why lang={lang} hi="बने हुए वीडियो और फ़ोटो यहाँ रखे जाते हैं, और Facebook/YouTube इन्हें यहीं से लेते हैं। Cloudflare R2 सबसे आसान है (शुरुआत में मुफ़्त)।"
-            en="Finished videos and photos are kept here, and Facebook/YouTube pick them up from here. Cloudflare R2 is the easiest (free to start)." />
+          <Why lang={lang} hi="बने हुए वीडियो और फ़ोटो रखने की जगह। Facebook और Instagram इन्हें internet से लेते हैं।"
+            en="Where finished videos and photos are kept. Facebook and Instagram fetch them over the internet." />
+          {setup?.storage?.backend === "local" && (
+            <div className={`mb-4 rounded-lg p-3 text-sm ${setup.storage.public ? "bg-emerald-50 text-emerald-900" : "bg-gold-50 text-gold-700"}`}>
+              {setup.storage.public
+                ? t(lang, `✓ Media इसी server पर रखा जा रहा है (${setup.storage.public_base_url})। कुछ नहीं करना है।`,
+                  `✓ Media is kept on this server (${setup.storage.public_base_url}). Nothing to do.`)
+                : t(lang, "अभी media इसी computer पर रखा जा रहा है। Publish करने के लिए server internet पर होना चाहिए (.env में PUBLIC_BASE_URL को उसका https पता दें), या नीचे Cloudflare R2 जोड़ें (मुफ़्त शुरुआत)।",
+                  "Media is kept on this computer for now. To publish, the server must be on the internet (set PUBLIC_BASE_URL in .env to its https address), or add Cloudflare R2 below (free to start).")}
+            </div>
+          )}
+          <p className="mb-2 font-medium">{t(lang, "Cloudflare R2 जोड़ें (वैकल्पिक)", "Add Cloudflare R2 (optional)")}</p>
           <Steps lang={lang} items={[
             [<>Cloudflare में login करें, बाएँ menu में <b>R2</b> खोलें</>, <>Log in to Cloudflare and open <b>R2</b> in the left menu</>],
             [<><b>Create bucket</b> दबाएँ, कोई नाम दें (जैसे <code>my-posts</code>)</>, <>Click <b>Create bucket</b> and name it (e.g. <code>my-posts</code>)</>],

@@ -76,6 +76,17 @@ async def verify_clerk_token(token: str) -> dict:
 async def current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> AuthUser:
     if creds is None or creds.scheme.lower() != "bearer":
         raise HTTPException(401, "missing bearer token", headers={"WWW-Authenticate": "Bearer"})
+    if get_settings().auth_mode == "local":
+        from app.core import local_auth
+
+        try:
+            claims = local_auth.verify_token(creds.credentials)
+        except jwt.PyJWTError as exc:
+            raise HTTPException(401, "invalid session token", headers={"WWW-Authenticate": "Bearer"}) from exc
+        user = await repo.get_local_user(claims["sub"])
+        if user is None:  # account removed since the token was issued
+            raise HTTPException(401, "account not found", headers={"WWW-Authenticate": "Bearer"})
+        return AuthUser(user_id=user["id"], clerk_user_id=claims["sub"], session_id=None, is_admin=user["is_admin"])
     claims = await verify_clerk_token(creds.credentials)
     user_id, is_admin = await repo.get_or_create_user_with_role(claims["sub"])
     return AuthUser(user_id=user_id, clerk_user_id=claims["sub"], session_id=claims.get("sid"), is_admin=is_admin)

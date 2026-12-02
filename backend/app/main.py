@@ -4,8 +4,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import (
     accounts,
     analytics,
+    auth,
     briefs,
     goals,
+    media,
     music,
     platforms,
     runs,
@@ -25,6 +27,8 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["Authorization", "Content-Type", "X-Workspace-Id"],
     )
+    app.include_router(auth.router)
+    app.include_router(media.router)
     app.include_router(accounts.router)
     app.include_router(runs.router)
     app.include_router(briefs.router)

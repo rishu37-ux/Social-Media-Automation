@@ -16,7 +16,7 @@ export default function AIPage() {
     <main className="page">
       <div>
         <p className="eyebrow">{t(lang, "सेटअप", "Setup")}</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">{t(lang, "AI, आवाज़ और वीडियो", "AI, voice & video")}</h1>
+        <h1 className="title mt-1">{t(lang, "AI, आवाज़ और वीडियो", "AI, voice & video")}</h1>
         <p className="mt-1 max-w-2xl text-sm text-neutral-600">
           {t(lang, "कौन सा AI पोस्टें सोचे और लिखे, वीडियो में किसकी आवाज़ हो, और फ़ोटो/वीडियो कहाँ से आएँ। हर चीज़ के मुफ़्त विकल्प हैं।",
             "Choose which AI plans and writes your posts, whose voice speaks in videos, and where photos and clips come from. Every part has a free option.")}

@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     clerk_issuer: str = ""
     # Origins allowed in the token's `azp` claim; defaults to frontend_url.
     clerk_authorized_parties: list[str] = []
+    # Clerk Dashboard -> Webhooks -> endpoint -> Signing Secret (whsec_...)
+    clerk_webhook_signing_secret: str = ""
 
     anthropic_api_key: str | None = None  # SDK also reads ANTHROPIC_API_KEY itself
     llm_model: str = "claude-opus-5-5"

@@ -316,6 +316,7 @@ Social-Media-Automation/
 │           ├── deps.py             # Clerk JWT verification, workspace RBAC
 │           └── routes/
 │               ├── workspaces.py   # list / create my workspaces
+│               ├── webhooks.py     # Clerk user.deleted (Svix-signed)
 │               ├── accounts.py     # OAuth connect/callback
 │               ├── runs.py         # start run, approvals, decisions
 │               └── analytics.py    # Timescale daily views

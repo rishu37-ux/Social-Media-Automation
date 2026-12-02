@@ -159,3 +159,40 @@ def test_oauth_account_upsert_reconnects():
     rows = run(load())
     assert len(rows) == 1 and rows[0].display_name == "New"
     assert decrypt_secret(rows[0].encrypted_token) == {"access_token": "b"}
+
+
+def test_delete_clerk_user():
+    from sqlalchemy import select
+
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    alice = run(repo.get_or_create_user("user_alice"))
+    bob = run(repo.get_or_create_user("user_bob"))
+    solo = uuid.UUID(run(repo.create_workspace(alice, "Alice solo"))["id"])
+    shared = uuid.UUID(run(repo.create_workspace(alice, "Shared"))["id"])
+    bobs = uuid.UUID(run(repo.create_workspace(bob, "Bob only"))["id"])
+
+    async def setup():
+        async with SessionLocal() as db:
+            db.add(m.Membership(user_id=bob, workspace_id=shared, role="editor"))
+            db.add(m.SocialAccount(workspace_id=solo, platform="facebook", external_id="p", display_name="P",
+                                   encrypted_token="x"))
+            await db.commit()
+    run(setup())
+
+    assert run(repo.delete_user_by_clerk_id("user_alice")) == {"user_deleted": True, "workspaces_deleted": 1}
+    assert run(repo.delete_user_by_clerk_id("user_alice")) == {"user_deleted": False, "workspaces_deleted": 0}
+
+    async def state():
+        async with SessionLocal() as db:
+            ws = set((await db.execute(select(m.Workspace.id))).scalars())
+            users = set((await db.execute(select(m.User.clerk_user_id))).scalars())
+            accts = (await db.execute(select(m.SocialAccount).where(m.SocialAccount.workspace_id == solo))).all()
+            return ws, users, accts
+    ws, users, accts = run(state())
+    assert solo not in ws and shared in ws and bobs in ws   # only the sole-member workspace goes
+    assert "user_alice" not in users and "user_bob" in users
+    assert accts == []                                       # its OAuth tokens are gone too
+    assert run(repo.get_role(bob, shared)) == "editor"

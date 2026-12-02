@@ -62,6 +62,12 @@ TEST_DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/studio_test pyte
 1. Create a Clerk application; copy the keys into `frontend/.env.local` (see `frontend/.env.local.example`).
 2. Set `CLERK_ISSUER` in `.env` to the app's Frontend API URL (Clerk Dashboard → API keys).
 3. In production, set `CLERK_AUTHORIZED_PARTIES` to your dashboard's origin(s).
+4. Clerk Dashboard → Webhooks → add endpoint `https://<api host>/api/webhooks/clerk`, subscribe to
+   `user.deleted`, and put its signing secret in `CLERK_WEBHOOK_SIGNING_SECRET`. For local testing,
+   expose the API with a tunnel (e.g. ngrok) and use Clerk's "Testing" tab to send a sample event.
+
+When Clerk deletes a user, the API deletes their local user and memberships, plus any workspace
+where they were the only member (including its connected-account tokens). Shared workspaces stay.
 
 The API verifies Clerk session tokens itself (JWKS, issuer, expiry, `azp`), creates a local
 user on first request, and authorizes each call against the `X-Workspace-Id` membership.

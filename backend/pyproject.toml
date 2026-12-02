@@ -23,7 +23,15 @@ dependencies = [
   "google-auth-oauthlib>=1.2",
   "pillow>=11",
   "pyjwt[crypto]>=2.10",
+  "svix>=1.40",
 ]
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]  # migrations/ and tests/ are not part of the package
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.8"]

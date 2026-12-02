@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from app.agents.schemas import RenderedAsset
@@ -59,6 +59,36 @@ async def create_workspace(user_id: uuid.UUID, name: str) -> dict:
         db.add(Membership(user_id=user_id, workspace_id=ws.id, role="owner"))
         await db.commit()
         return {"id": str(ws.id), "name": ws.name, "role": "owner"}
+
+
+async def delete_user_by_clerk_id(clerk_user_id: str) -> dict:
+    """Remove a user deleted in Clerk. Idempotent (webhooks are retried).
+
+    Memberships cascade away and approved_by is set NULL. Workspaces left with
+    no members are deleted too: nobody could sign in to them any more, and they
+    hold OAuth tokens for the user's social accounts. Workspaces that still have
+    other members are kept.
+    """
+    async with SessionLocal() as db, db.begin():
+        user_id = (await db.execute(
+            select(User.id).where(User.clerk_user_id == clerk_user_id).with_for_update()
+        )).scalar()
+        if user_id is None:
+            return {"user_deleted": False, "workspaces_deleted": 0}
+
+        other = Membership.__table__.alias("other")
+        sole_member_ws = (
+            select(Membership.workspace_id)
+            .where(Membership.user_id == user_id)
+            .where(~select(other.c.user_id)
+                   .where(other.c.workspace_id == Membership.workspace_id, other.c.user_id != user_id)
+                   .exists())
+        )
+        ws_ids = list((await db.execute(sole_member_ws)).scalars())
+        if ws_ids:
+            await db.execute(delete(Workspace).where(Workspace.id.in_(ws_ids)))
+        await db.execute(delete(User).where(User.id == user_id))
+    return {"user_deleted": True, "workspaces_deleted": len(ws_ids)}
 
 
 async def save_script(item_id: str, script: dict) -> None:

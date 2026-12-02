@@ -24,9 +24,18 @@ cd backend && pip install -e ".[dev]"
 DATABASE_URL=postgresql+asyncpg://x:x@localhost/x CHECKPOINT_DB_URL=x TOKEN_ENCRYPTION_KEY=x pytest -q
 ```
 
+## Auth (Clerk)
+
+1. Create a Clerk application; copy the keys into `frontend/.env.local` (see `frontend/.env.local.example`).
+2. Set `CLERK_ISSUER` in `.env` to the app's Frontend API URL (Clerk Dashboard → API keys).
+3. In production, set `CLERK_AUTHORIZED_PARTIES` to your dashboard's origin(s).
+
+The API verifies Clerk session tokens itself (JWKS, issuer, expiry, `azp`), creates a local
+user on first request, and authorizes each call against the `X-Workspace-Id` membership.
+New users are prompted to create a workspace and become its owner.
+
 ## What still needs wiring before production
 
-* JWT verification in `backend/app/api/deps.py` and `frontend/src/lib/session.ts` (Auth.js or Clerk).
 * Alembic migrations for `backend/app/db/models.py`, plus `create_hypertable('post_metrics', 'time')`.
 * Fill `assets/music/catalog.json` with tracks you actually hold licences for, and upload them to S3.
 * A generative text-to-video adapter (subclass `AsyncTextToVideo` in `pipeline/visuals.py`); Pexels stock footage works out of the box.

@@ -8,8 +8,11 @@ import { useStudioSession } from "@/lib/session";
 const COLORS: Record<Platform, string> = { youtube: "#2a6fdb", instagram: "#d1495b", facebook: "#3a9d5d" };
 
 export default function AnalyticsPage() {
-  const { token, workspaceId } = useStudioSession();
-  const { data = [] } = useQuery({ queryKey: ["daily"], queryFn: () => api(token, workspaceId).dailyViews(30) });
+  const session = useStudioSession();
+  const { data = [] } = useQuery({
+    queryKey: ["daily", session.workspaceId],
+    queryFn: () => api(session).dailyViews(30),
+  });
 
   // pivot rows -> { day, youtube, instagram, facebook }
   const byDay = new Map<string, Record<string, number | string>>();

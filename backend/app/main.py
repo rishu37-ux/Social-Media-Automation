@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import accounts, analytics, runs
+from app.api.routes import accounts, analytics, runs, workspaces
 from app.core.config import get_settings
 
 
@@ -10,13 +10,14 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[get_settings().frontend_url],
-        allow_credentials=True,
+        allow_credentials=False,  # bearer tokens, no cookies cross-origin
         allow_methods=["*"],
-        allow_headers=["*"],
+        allow_headers=["Authorization", "Content-Type", "X-Workspace-Id"],
     )
     app.include_router(accounts.router)
     app.include_router(runs.router)
     app.include_router(analytics.router)
+    app.include_router(workspaces.router)
 
     @app.get("/healthz")
     async def healthz():

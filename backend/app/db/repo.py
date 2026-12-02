@@ -3,10 +3,21 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert
 
 from app.agents.schemas import RenderedAsset
 from app.connectors.base import PublishResult
-from app.db.models import AgentRun, ChannelBriefRow, ContentItem, MediaAsset, PublishJob, SocialAccount
+from app.db.models import (
+    AgentRun,
+    ChannelBriefRow,
+    ContentItem,
+    MediaAsset,
+    Membership,
+    PublishJob,
+    SocialAccount,
+    User,
+    Workspace,
+)
 from app.db.session import SessionLocal
 
 
@@ -15,6 +26,39 @@ async def set_item_status(item_id: str, status: str) -> None:
         item = await db.get(ContentItem, uuid.UUID(item_id))
         item.status = status
         await db.commit()
+
+
+async def get_or_create_user(clerk_user_id: str) -> uuid.UUID:
+    async with SessionLocal() as db:
+        await db.execute(insert(User).values(clerk_user_id=clerk_user_id)
+                         .on_conflict_do_nothing(index_elements=["clerk_user_id"]))
+        user_id = (await db.execute(select(User.id).where(User.clerk_user_id == clerk_user_id))).scalar_one()
+        await db.commit()
+        return user_id
+
+
+async def get_role(user_id: uuid.UUID, workspace_id: uuid.UUID) -> str | None:
+    async with SessionLocal() as db:
+        return (await db.execute(select(Membership.role).where(
+            Membership.user_id == user_id, Membership.workspace_id == workspace_id))).scalar()
+
+
+async def list_workspaces(user_id: uuid.UUID) -> list[dict]:
+    async with SessionLocal() as db:
+        rows = (await db.execute(select(Workspace.id, Workspace.name, Membership.role)
+                                 .join(Membership, Membership.workspace_id == Workspace.id)
+                                 .where(Membership.user_id == user_id).order_by(Workspace.name))).all()
+    return [{"id": str(r.id), "name": r.name, "role": r.role} for r in rows]
+
+
+async def create_workspace(user_id: uuid.UUID, name: str) -> dict:
+    async with SessionLocal() as db:
+        ws = Workspace(name=name)
+        db.add(ws)
+        await db.flush()
+        db.add(Membership(user_id=user_id, workspace_id=ws.id, role="owner"))
+        await db.commit()
+        return {"id": str(ws.id), "name": ws.name, "role": "owner"}
 
 
 async def save_script(item_id: str, script: dict) -> None:

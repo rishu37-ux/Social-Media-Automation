@@ -4,9 +4,9 @@ import { api } from "@/lib/api";
 import { useStudioSession } from "@/lib/session";
 
 export default function AccountsPage() {
-  const { token, workspaceId } = useStudioSession();
+  const session = useStudioSession();
   const connect = async (provider: "meta" | "youtube") => {
-    const { url } = await api(token, workspaceId).connectUrl(provider);
+    const { url } = await api(session).connectUrl(provider);
     window.location.href = url; // OAuth consent; backend callback redirects back here
   };
   return (

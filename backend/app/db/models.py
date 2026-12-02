@@ -20,6 +20,21 @@ class Workspace(Base):
     name: Mapped[str] = mapped_column(String(200))
 
 
+class User(Base):
+    """Local mirror of a Clerk user, created on first authenticated request."""
+    __tablename__ = "users"
+    id: Mapped[uuid.UUID] = _id()
+    clerk_user_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Membership(Base):
+    __tablename__ = "memberships"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True)
+    role: Mapped[str] = mapped_column(String(10), default="viewer")  # owner | editor | viewer
+
+
 class SocialAccount(Base):
     __tablename__ = "social_accounts"
     __table_args__ = (UniqueConstraint("workspace_id", "platform", "external_id"),)

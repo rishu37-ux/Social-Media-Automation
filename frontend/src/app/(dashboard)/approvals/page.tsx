@@ -6,14 +6,14 @@ import { api, type ApprovalItem, type Decision } from "@/lib/api";
 import { useStudioSession } from "@/lib/session";
 
 export default function ApprovalsPage() {
-  const { token, workspaceId } = useStudioSession();
-  const client = api(token, workspaceId);
+  const session = useStudioSession();
+  const client = api(session);
   const qc = useQueryClient();
-  const { data, isLoading } = useQuery({ queryKey: ["approvals"], queryFn: client.approvals, refetchInterval: 15_000 });
+  const { data, isLoading } = useQuery({ queryKey: ["approvals", session.workspaceId], queryFn: client.approvals, refetchInterval: 15_000 });
   const decide = useMutation({
     mutationFn: ({ id, decision, notes }: { id: string; decision: Decision; notes?: string }) =>
       client.decide(id, decision, notes),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["approvals"] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["approvals", session.workspaceId] }),
   });
 
   if (isLoading) return <p className="p-6 text-sm text-neutral-500">Loading…</p>;
@@ -22,16 +22,17 @@ export default function ApprovalsPage() {
   return (
     <main className="grid gap-6 p-6 md:grid-cols-2 xl:grid-cols-3">
       {data.map((item) => (
-        <ApprovalCard key={item.id} item={item} busy={decide.isPending}
+        <ApprovalCard key={item.id} item={item} busy={decide.isPending} canEdit={session.workspace.role !== "viewer"}
           onDecide={(decision, notes) => decide.mutate({ id: item.id, decision, notes })} />
       ))}
     </main>
   );
 }
 
-function ApprovalCard({ item, busy, onDecide }: {
-  item: ApprovalItem; busy: boolean; onDecide: (d: Decision, notes?: string) => void;
+function ApprovalCard({ item, busy: pending, canEdit, onDecide }: {
+  item: ApprovalItem; busy: boolean; canEdit: boolean; onDecide: (d: Decision, notes?: string) => void;
 }) {
+  const busy = pending || !canEdit;
   const [notes, setNotes] = useState("");
   return (
     <article className="flex flex-col gap-3 rounded-xl border p-4">

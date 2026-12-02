@@ -222,7 +222,7 @@ surfaced in the dashboard from the YouTube API.
 | Layer | Choice | Why |
 |---|---|---|
 | Frontend | **Next.js 15** (App Router, TypeScript), Tailwind + shadcn/ui, TanStack Query, FullCalendar for the content calendar, Recharts for analytics | SSR dashboard, typed API client generated from FastAPI's OpenAPI |
-| Auth (users) | Auth.js (or Clerk) issuing JWT; FastAPI verifies; RBAC: owner / editor / viewer per workspace | – |
+| Auth (users) | **Clerk** (`@clerk/nextjs` middleware + `<SignIn/>`); FastAPI verifies the ~60 s RS256 session token against Clerk's JWKS (issuer, expiry, `azp` origin); local `users`/`memberships` tables give RBAC owner / editor / viewer per workspace | Hosted MFA, social login, session management |
 | Backend API | **FastAPI** (Python 3.12), Pydantic v2, SQLAlchemy 2 async, Alembic | Same language as the agent + media stack |
 | Orchestration | **LangGraph** + `AsyncPostgresSaver` checkpointer | Durable, resumable runs with HITL |
 | LLM | **Claude API** via the official `anthropic` Python SDK | Structured outputs, prompt caching |
@@ -244,7 +244,7 @@ publish with the approving user.
 
 ```
 workspaces(id, name)
-users(id, email, ...) / memberships(user_id, workspace_id, role)
+users(id, clerk_user_id UNIQUE) / memberships(user_id, workspace_id, role)
 social_accounts(id, workspace_id, platform, external_id, display_name,
                 encrypted_token, token_expires_at, scopes, status)
 channel_briefs(id, workspace_id, niche, audience, tone, cadence_per_week,
@@ -308,20 +308,26 @@ Social-Media-Automation/
 │       │   ├── celery_app.py
 │       │   └── tasks.py            # render, publish, metrics sync
 │       └── api/
-│           ├── deps.py             # auth principal, RBAC, redis
+│           ├── deps.py             # Clerk JWT verification, workspace RBAC
 │           └── routes/
+│               ├── workspaces.py   # list / create my workspaces
 │               ├── accounts.py     # OAuth connect/callback
 │               ├── runs.py         # start run, approvals, decisions
 │               └── analytics.py    # Timescale daily views
 ├── frontend/
 │   ├── package.json
 │   └── src/
-│       ├── lib/api.ts              # typed API client
-│       ├── lib/session.ts          # plug in Auth.js / Clerk
-│       └── app/(dashboard)/
-│           ├── accounts/page.tsx   # OAuth connect buttons
-│           ├── approvals/page.tsx  # review queue (9:16 preview, approve/revise/reject)
-│           └── analytics/page.tsx
+│       ├── middleware.ts           # Clerk: protect every route but sign-in/up
+│       ├── components/workspace-gate.tsx  # pick / create workspace
+│       ├── lib/api.ts              # typed API client (fresh token per request)
+│       ├── lib/session.ts          # Clerk token + workspace context hooks
+│       └── app/
+│           ├── layout.tsx          # ClerkProvider + React Query
+│           ├── sign-in/, sign-up/  # Clerk hosted components
+│           └── (dashboard)/        # layout wraps pages in WorkspaceGate
+│               ├── accounts/page.tsx   # OAuth connect buttons
+│               ├── approvals/page.tsx  # review queue (9:16 preview, approve/revise/reject)
+│               └── analytics/page.tsx
 └── assets/music/catalog.json       # licensed track metadata
 ```
 

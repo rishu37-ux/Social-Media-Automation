@@ -13,6 +13,12 @@ class Settings(BaseSettings):
     frontend_url: str = "http://localhost:3000"
     token_encryption_key: str
 
+    # Clerk: issuer is your Frontend API URL (Dashboard -> API keys), e.g.
+    # https://clerk.yourdomain.com or https://<slug>.clerk.accounts.dev
+    clerk_issuer: str = ""
+    # Origins allowed in the token's `azp` claim; defaults to frontend_url.
+    clerk_authorized_parties: list[str] = []
+
     anthropic_api_key: str | None = None  # SDK also reads ANTHROPIC_API_KEY itself
     llm_model: str = "claude-opus-5-5"
 
@@ -30,6 +36,15 @@ class Settings(BaseSettings):
 
     google_client_id: str = ""
     google_client_secret: str = ""
+
+
+    @property
+    def clerk_jwks_url(self) -> str:
+        return f"{self.clerk_issuer.rstrip('/')}/.well-known/jwks.json"
+
+    @property
+    def allowed_azp(self) -> set[str]:
+        return set(self.clerk_authorized_parties or [self.frontend_url])
 
 
 @lru_cache

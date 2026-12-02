@@ -1,4 +1,59 @@
-// Replace with your auth provider (Auth.js `useSession`, Clerk `useAuth`, ...).
-export function useStudioSession(): { token: string; workspaceId: string } {
-  throw new Error("Wire useStudioSession() to your auth provider");
+"use client";
+
+import { useAuth } from "@clerk/nextjs";
+import { createContext, useCallback, useContext } from "react";
+
+export type GetToken = () => Promise<string>;
+
+export interface Workspace {
+  id: string;
+  name: string;
+  role: "owner" | "editor" | "viewer";
+}
+
+export interface StudioSession {
+  getToken: GetToken;
+  workspaceId: string;
+  workspace: Workspace;
+}
+
+/** Provided by <WorkspaceGate>; holds the workspace the user is acting in. */
+export const WorkspaceContext = createContext<{ workspace: Workspace } | null>(null);
+
+/**
+ * Clerk session tokens live ~60 s. `getToken()` returns a cached token and
+ * refreshes it when needed, so call it per request rather than storing it.
+ */
+export function useClerkToken(): GetToken {
+  const { getToken } = useAuth();
+  return useCallback(async () => {
+    const token = await getToken();
+    if (!token) throw new Error("Not signed in");
+    return token;
+  }, [getToken]);
+}
+
+export function useStudioSession(): StudioSession {
+  const getToken = useClerkToken();
+  const ctx = useContext(WorkspaceContext);
+  if (!ctx) throw new Error("useStudioSession() must be used inside <WorkspaceGate>");
+  return { getToken, workspaceId: ctx.workspace.id, workspace: ctx.workspace };
+}
+
+const storageKey = (userId: string) => `studio:workspace:${userId}`;
+
+export function readStoredWorkspace(userId: string): string | null {
+  try {
+    return window.localStorage.getItem(storageKey(userId));
+  } catch {
+    return null;
+  }
+}
+
+export function storeWorkspace(userId: string, workspaceId: string): void {
+  try {
+    window.localStorage.setItem(storageKey(userId), workspaceId);
+  } catch {
+    /* private mode / blocked storage: selection just isn't remembered */
+  }
 }

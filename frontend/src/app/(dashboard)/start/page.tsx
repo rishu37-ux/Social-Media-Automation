@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, type Brief, type Platform, type PostFormat, type SetupStatus, type SettingsGroup, type SocialAccount } from "@/lib/api";
+import { AIModelSettings, VisualSettings } from "@/components/ai-settings";
 import { type Lang, t, useLang } from "@/lib/i18n";
 import { useStudioSession } from "@/lib/session";
 
@@ -88,7 +89,7 @@ export default function StartPage() {
   const done = (id: StepId): boolean => {
     const step = (k: string) => !!setup.data?.steps.find((s) => s.id === k)?.done;
     switch (id) {
-      case "ai": return step("claude");
+      case "ai": return step("ai");
       case "storage": return step("storage");
       case "pexels": return step("pexels");
       case "meta_app": return step("meta_app");
@@ -106,9 +107,9 @@ export default function StartPage() {
   const doneCount = steps.filter(done).length;
 
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 p-4 sm:p-6">
+    <main className="page mx-auto w-full max-w-3xl">
       <div>
-        <h1 className="text-2xl font-semibold">{t(lang, "शुरू करें", "Get started")}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">{t(lang, "शुरू करें", "Get started")}</h1>
         <p className="mt-1 text-base text-neutral-600">
           {t(lang, "आप कहाँ पोस्ट करना चाहते हैं? एक चुनें। हम एक-एक कदम बताएँगे।",
             "Where do you want to post? Pick one. We'll guide you one step at a time.")}
@@ -173,7 +174,7 @@ export default function StartPage() {
 
           <p className="text-sm text-neutral-500">
             {t(lang, "वीडियो को और अच्छा बनाने के लिए बाद में: ", "Later, for better videos: ")}
-            <Link href="/setup#elevenlabs" className="underline">{t(lang, "असली जैसी आवाज़ (ElevenLabs)", "natural voice (ElevenLabs)")}</Link>
+            <Link href="/ai#voice" className="underline">{t(lang, "आवाज़ चुनें (मुफ़्त या ElevenLabs)", "choose a voice (free or ElevenLabs)")}</Link>
             {" · "}
             <Link href="/music" className="underline">{t(lang, "background म्यूज़िक", "background music")}</Link>
           </p>
@@ -184,9 +185,9 @@ export default function StartPage() {
 }
 
 const TITLES: Record<StepId, [string, string]> = {
-  ai: ["AI की चाबी डालें (Claude)", "Add the AI key (Claude)"],
+  ai: ["AI चुनें और उसकी चाबी डालें", "Choose an AI and add its key"],
   storage: ["वीडियो रखने की जगह जोड़ें", "Connect storage for your videos"],
-  pexels: ["मुफ़्त फ़ोटो/वीडियो की चाबी (Pexels)", "Free photos & videos key (Pexels)"],
+  pexels: ["मुफ़्त फ़ोटो/वीडियो की चाबी (Pexels या Pixabay)", "Free photos & videos key (Pexels or Pixabay)"],
   ig_pro: ["Instagram को Professional account बनाएँ", "Make Instagram a professional account"],
   meta_app: ["Facebook developer app बनाएँ", "Create a Facebook developer app"],
   google_app: ["Google (YouTube) की अनुमति सेट करें", "Set up Google (YouTube) access"],
@@ -224,15 +225,14 @@ function StepBody({ id, lang, platform, isAdmin, setup, settings, account, brief
     case "ai":
       return (
         <>
-          <Why lang={lang} hi="यह AI है जो आपकी पोस्टें सोचता और लिखता है।" en="This is the AI that plans and writes your posts." />
+          <Why lang={lang} hi="यह AI है जो आपकी पोस्टें सोचता और लिखता है। कोई भी चुनें: Claude, ChatGPT, Gemini… Gemini और Groq मुफ़्त में भी चलते हैं।"
+            en="This is the AI that plans and writes your posts. Pick any: Claude, ChatGPT, Gemini… Gemini and Groq also have free tiers." />
           <Steps lang={lang} items={[
-            [<>नीचे बटन से Anthropic की साइट खोलें</>, <>Open Anthropic's site with the button below</>],
-            [<>Sign up या Login करें</>, <>Sign up or log in</>],
-            [<><b>API Keys</b> → <b>Create Key</b> दबाएँ</>, <>Click <b>API Keys</b> → <b>Create Key</b></>],
-            [<>Key copy करके नीचे डालें, फिर <b>सेव करें और जाँचें</b></>, <>Copy the key, paste it below, then <b>Save and check</b></>],
+            [<>नीचे एक AI चुनें</>, <>Pick an AI below</>],
+            [<><b>चाबी यहाँ से लें ↗</b> दबाकर उसकी साइट पर key बनाएँ</>, <>Press <b>Get a key ↗</b> and create a key on its site</>],
+            [<>Key paste करें, फिर <b>सेव करें और जाँचें</b></>, <>Paste the key, then <b>Save and check</b></>],
           ]} />
-          <OpenSite href="https://console.anthropic.com/settings/keys" lang={lang} />
-          <KeyForm group="anthropic" lang={lang} fields={[["anthropic_api_key", t(lang, "API key", "API key"), true]]} onDone={onNext} />
+          <AIModelSettings compact onDone={onNext} />
         </>
       );
     case "storage":
@@ -258,14 +258,13 @@ function StepBody({ id, lang, platform, isAdmin, setup, settings, account, brief
     case "pexels":
       return (
         <>
-          <Why lang={lang} hi="Pexels से मुफ़्त और कानूनी फ़ोटो/वीडियो मिलते हैं, जो आपकी पोस्ट के पीछे लगते हैं।" en="Pexels gives free, legal photos and videos used in your posts." />
+          <Why lang={lang} hi="Pexels और Pixabay से मुफ़्त और कानूनी फ़ोटो/वीडियो मिलते हैं, जो आपकी पोस्ट के पीछे लगते हैं। एक काफ़ी है, दोनों हों तो और अच्छा।"
+            en="Pexels and Pixabay give free, legal photos and videos used in your posts. One is enough; both is better." />
           <Steps lang={lang} items={[
-            [<>नीचे बटन से Pexels खोलें और मुफ़्त account बनाएँ</>, <>Open Pexels below and create a free account</>],
-            [<><b>Your API Key</b> copy करें</>, <>Copy <b>Your API Key</b></>],
-            [<>नीचे डालकर <b>सेव करें और जाँचें</b></>, <>Paste it below and <b>Save and check</b></>],
+            [<><b>मुफ़्त चाबी लें ↗</b> दबाकर मुफ़्त account बनाएँ</>, <>Press <b>Get a free key ↗</b> and create a free account</>],
+            [<>API key copy करें, नीचे डालें और <b>सेव करें और जाँचें</b></>, <>Copy the API key, paste it below and <b>Save and check</b></>],
           ]} />
-          <OpenSite href="https://www.pexels.com/api/" lang={lang} />
-          <KeyForm group="pexels" lang={lang} fields={[["pexels_api_key", "API key", true]]} onDone={onNext} />
+          <VisualSettings />
         </>
       );
     case "ig_pro":

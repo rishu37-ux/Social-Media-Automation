@@ -2,32 +2,58 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Icon, type IconName } from "@/components/icons";
+import { type Lang, t, useLang } from "@/lib/i18n";
 
-const LINKS = [
-  { href: "/start", label: "Start" },
-  { href: "/setup", label: "Setup" },
-  { href: "/runs", label: "Agent runs" },
-  { href: "/funnels", label: "Funnels" },
-  { href: "/briefs", label: "Briefs" },
-  { href: "/approvals", label: "Approvals" },
-  { href: "/analytics", label: "Analytics" },
-  { href: "/accounts", label: "Accounts" },
-  { href: "/music", label: "Music" },
+export interface NavLink { href: string; icon: IconName; hi: string; en: string; desc: [string, string] }
+
+/** Every page of the portal, grouped. Also drives the Dashboard's "everything in one place" grid. */
+export const NAV_GROUPS: { hi: string; en: string; links: NavLink[] }[] = [
+  { hi: "देखें", en: "Insights", links: [
+    { href: "/overview", icon: "home", hi: "डैशबोर्ड", en: "Dashboard", desc: ["सब कुछ एक नज़र में", "Everything at a glance"] },
+    { href: "/analytics", icon: "chart", hi: "Analytics और लक्ष्य", en: "Analytics & goals", desc: ["रोज़ के views और goal", "Daily views and goals"] },
+    { href: "/funnels", icon: "funnel", hi: "फ़नल", en: "Funnels", desc: ["हर प्लेटफ़ॉर्म का फ़नल", "Each platform's funnel"] },
+  ] },
+  { hi: "बनाएँ", en: "Create", links: [
+    { href: "/runs", icon: "play", hi: "एजेंट का काम", en: "Agent runs", desc: ["पोस्टें बनती हुई देखें", "Watch posts being made"] },
+    { href: "/approvals", icon: "check", hi: "मंज़ूरी", en: "Approvals", desc: ["पोस्ट approve करें", "Approve posts"] },
+    { href: "/briefs", icon: "doc", hi: "Briefs", en: "Briefs", desc: ["पेज किस बारे में है", "What each page is about"] },
+  ] },
+  { hi: "सेटअप", en: "Setup", links: [
+    { href: "/start", icon: "rocket", hi: "शुरू करें", en: "Get started", desc: ["आसान, कदम-दर-कदम", "Step-by-step guide"] },
+    { href: "/ai", icon: "spark", hi: "AI, आवाज़ और वीडियो", en: "AI, voice & video", desc: ["कोई भी AI model, मुफ़्त आवाज़ें", "Any AI model, free voices"] },
+    { href: "/accounts", icon: "link", hi: "Accounts", en: "Accounts", desc: ["Facebook, Instagram, YouTube", "Facebook, Instagram, YouTube"] },
+    { href: "/music", icon: "music", hi: "म्यूज़िक", en: "Music", desc: ["लाइसेंस वाले tracks", "Licensed tracks"] },
+    { href: "/setup", icon: "gear", hi: "सारी सेटिंग", en: "All settings", desc: ["हर चाबी एक जगह", "Every key in one place"] },
+  ] },
 ];
+export const ALL_LINKS = NAV_GROUPS.flatMap((g) => g.links);
 
-export function Nav() {
+export const isActive = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
+export const label = (lang: Lang, l: NavLink) => t(lang, l.hi, l.en);
+
+export function Nav({ onNavigate }: { onNavigate?: () => void }) {
   const path = usePathname();
+  const [lang] = useLang();
   return (
-    <nav className="flex flex-wrap gap-1 text-sm">
-      {LINKS.map((l) => {
-        const active = path.startsWith(l.href);
-        return (
-          <Link key={l.href} href={l.href}
-            className={`whitespace-nowrap rounded-md px-3 py-1.5 ${active ? "bg-neutral-900 text-white" : "text-neutral-600 hover:bg-neutral-200"}`}>
-            {l.label}
-          </Link>
-        );
-      })}
+    <nav className="flex flex-col gap-6" aria-label={t(lang, "मुख्य menu", "Main")}>
+      {NAV_GROUPS.map((g) => (
+        <div key={g.en} className="flex flex-col gap-0.5">
+          <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/40">{t(lang, g.hi, g.en)}</p>
+          {g.links.map((l) => {
+            const active = isActive(path, l.href);
+            return (
+              <Link key={l.href} href={l.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
+                className={`group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${active
+                  ? "bg-white/10 font-medium text-white" : "text-white/65 hover:bg-white/5 hover:text-white"}`}>
+                {active && <span aria-hidden className="absolute inset-y-1.5 -left-3 w-1 rounded-r-full bg-brand-500" />}
+                <Icon name={l.icon} className={`h-[18px] w-[18px] ${active ? "text-brand-100" : "text-white/50 group-hover:text-white/80"}`} />
+                {label(lang, l)}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   );
 }

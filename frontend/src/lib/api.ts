@@ -150,6 +150,20 @@ export interface SettingField {
   source: "portal" | "server" | "none";
   /** Secrets: "••••" + last 4 characters. Other settings: the value. */
   preview: string | null;
+  /** A fixed choice (dropdown); empty for free text. */
+  options?: string[];
+}
+
+export interface AIProviderInfo {
+  id: string;
+  name: string;
+  /** The setting holding this provider's key; null when none is needed (Ollama). */
+  key_field: string | null;
+  default_model: string;
+  needs_base_url: boolean;
+  /** Short note on free use; "" when there is none. */
+  free: string;
+  keys_url: string;
 }
 
 export interface SettingsGroup {
@@ -295,6 +309,9 @@ const httpApi = (auth: ApiAuth) => ({
     request<SettingsGroup[]>("/api/settings", auth, { method: "PUT", body: JSON.stringify({ values }) }),
   testSettings: (group: string) =>
     request<{ ok: boolean; message: string }>(`/api/settings/test/${group}`, auth, { method: "POST" }),
+  aiProviders: () => request<AIProviderInfo[]>("/api/settings/ai/providers", auth),
+  aiModels: (provider: string) =>
+    request<{ models: string[]; message: string | null }>(`/api/settings/ai/models?provider=${encodeURIComponent(provider)}`, auth),
   music: () => request<MusicTrack[]>("/api/music", auth),
   addMusicFromCommons: (title: string, mood: Mood) =>
     request<MusicTrack>("/api/music/commons", auth, { method: "POST", body: JSON.stringify({ title, mood }) }),

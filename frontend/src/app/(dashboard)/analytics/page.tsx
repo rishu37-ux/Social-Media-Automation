@@ -33,11 +33,11 @@ export default function AnalyticsPage() {
   const last = rows.length - 1;
 
   return (
-    <main className="flex flex-col gap-8 p-4 sm:p-6">
+    <main className="page">
       <Goals />
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold">Total views per day, by platform (last 30 days)</h2>
-        <div className="h-80 rounded-xl border bg-white p-4">
+        <div className="h-80 card p-4">
           <ResponsiveContainer>
             <LineChart data={rows} margin={{ right: 72 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e5e5" />
@@ -72,7 +72,7 @@ function Goals() {
     <section className="flex flex-col gap-3" aria-label="Views goals">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">Views goal</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">Views goal</h1>
           <p className="text-sm text-neutral-500">
             Track a target such as 10,00,000 views in 30 days, and how many views each remaining day needs.
           </p>
@@ -123,7 +123,7 @@ function GoalCard({ goal: g, canEdit }: { goal: Goal; canEdit: boolean }) {
   const active = g.status === "on_track" || g.status === "behind";
 
   return (
-    <article className="flex flex-col gap-4 rounded-xl border bg-white p-4">
+    <article className="flex flex-col gap-4 card p-4">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 className="font-medium">
           {n(g.target)} views on {g.account.display_name} in {g.days} days
@@ -238,7 +238,7 @@ function GoalForm({ onDone }: { onDone: () => void }) {
   });
 
   return (
-    <form className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2 lg:grid-cols-4"
+    <form className="grid gap-3 card p-4 sm:grid-cols-2 lg:grid-cols-4"
       onSubmit={(e) => { e.preventDefault(); if (chosen) create.mutate(); }}>
       <div className="flex flex-col gap-1">
         <label htmlFor="goal-account" className="text-sm font-medium">Account</label>

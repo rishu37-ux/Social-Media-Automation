@@ -29,9 +29,9 @@ export default function BriefsPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   return (
-    <main className="flex flex-col gap-4 p-4 sm:p-6">
+    <main className="page">
       <div>
-        <h1 className="text-xl font-semibold">Channel briefs</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">Channel briefs</h1>
         <p className="text-sm text-neutral-500">
           A brief tells the agents what a channel is about. The Strategist plans from it, the Creator writes in its
           tone, and the Publisher posts to its accounts.
@@ -98,7 +98,7 @@ function BriefCard({ brief, accountName, canEdit, isEditing, onEdit, onDeleted }
   });
 
   return (
-    <article className={`rounded-xl border bg-white p-4 ${isEditing ? "ring-2 ring-blue-500" : ""}`}>
+    <article className={`card p-4 ${isEditing ? "ring-2 ring-blue-500" : ""}`}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-medium">{brief.niche}</h2>
         {brief.auto_publish ? (
@@ -224,7 +224,7 @@ function BriefForm({ editing, accounts, accountsLoading, onSaved, onCancel }: {
   return (
     <form
       ref={ref}
-      className={`flex scroll-mt-24 flex-col gap-4 rounded-xl border bg-white p-4 ${editing ? "ring-2 ring-blue-500" : ""}`}
+      className={`flex scroll-mt-24 flex-col gap-4 card p-4 ${editing ? "ring-2 ring-blue-500" : ""}`}
       onSubmit={(e) => {
         e.preventDefault();
         setCreated(null);

@@ -23,6 +23,7 @@ import type {
   RulesReport,
   RunItem,
   SettingsGroup,
+  AIProviderInfo,
   SetupStatus,
   SocialAccount,
   StudioApi,
@@ -282,19 +283,52 @@ const getGoals = (): DemoGoal[] => {
 
 // ---- Setup page and music library (mirror backend/app/core/integrations.py and api/routes/music.py) ----
 
-const SETTING_GROUPS: [string, string, [string, string, boolean, string?][]][] = [
-  ["anthropic", "Claude (the agents)", [["anthropic_api_key", "API key", true, "sk-ant-…"]]],
+type DemoField = [key: string, label: string, secret: boolean, placeholder?: string, options?: string[]];
+const AI_IDS = ["anthropic", "openai", "gemini", "groq", "openrouter", "deepseek", "mistral", "ollama", "custom"];
+const SETTING_GROUPS: [string, string, DemoField[]][] = [
+  ["ai", "AI model (the agents)", [
+    ["ai_provider", "Provider", false, "anthropic", AI_IDS], ["ai_model", "Model", false, "Blank: the provider's default"],
+    ["ai_base_url", "Base URL (Ollama or custom)", false, "https://…/v1"],
+    ["anthropic_api_key", "Claude (Anthropic) key", true, "sk-ant-…"], ["openai_api_key", "OpenAI key", true, "sk-…"],
+    ["gemini_api_key", "Gemini key", true, "AIza…"], ["groq_api_key", "Groq key", true, "gsk_…"],
+    ["openrouter_api_key", "OpenRouter key", true, "sk-or-…"], ["deepseek_api_key", "DeepSeek key", true, "sk-…"],
+    ["mistral_api_key", "Mistral key", true], ["custom_ai_api_key", "Custom API key", true]]],
+  ["voice", "Voice (voiceover for videos)", [
+    ["voice_provider", "Voice", false, "auto", ["auto", "edge", "piper", "elevenlabs", "openai"]],
+    ["voice_name", "Voice name", false, "Blank: a default voice for the post's language"],
+    ["elevenlabs_api_key", "ElevenLabs key", true], ["elevenlabs_default_voice_id", "ElevenLabs voice ID", false]]],
   ["storage", "Media storage (S3 or Cloudflare R2)", [
     ["s3_bucket", "Bucket name", false, "social-studio-media"], ["s3_region", "Region", false, "us-east-1 (R2: auto)"],
     ["s3_endpoint_url", "Endpoint URL", false, "Blank for AWS; R2: https://<account>.r2.cloudflarestorage.com"],
     ["aws_access_key_id", "Access key ID", true], ["aws_secret_access_key", "Secret access key", true]]],
-  ["pexels", "Pexels (stock photos and video)", [["pexels_api_key", "API key", true]]],
-  ["elevenlabs", "ElevenLabs (voiceover for videos)", [
-    ["elevenlabs_api_key", "API key", true], ["elevenlabs_default_voice_id", "Voice ID", false]]],
+  ["pexels", "Pexels (free stock photos and video)", [["pexels_api_key", "API key", true]]],
+  ["pixabay", "Pixabay (free stock photos and video)", [["pixabay_api_key", "API key", true]]],
   ["meta", "Meta app (Facebook and Instagram)", [["meta_app_id", "App ID", false], ["meta_app_secret", "App secret", true]]],
   ["google", "Google (YouTube)", [
     ["google_client_id", "OAuth client ID", false, "….apps.googleusercontent.com"], ["google_client_secret", "OAuth client secret", true]]],
 ];
+export const DEMO_AI_PROVIDERS: AIProviderInfo[] = [
+  { id: "anthropic", name: "Claude (Anthropic)", key_field: "anthropic_api_key", default_model: "claude-opus-5-5", needs_base_url: false, free: "", keys_url: "https://console.anthropic.com/settings/keys" },
+  { id: "openai", name: "ChatGPT (OpenAI)", key_field: "openai_api_key", default_model: "gpt-4.1", needs_base_url: false, free: "", keys_url: "https://platform.openai.com/api-keys" },
+  { id: "gemini", name: "Gemini (Google)", key_field: "gemini_api_key", default_model: "gemini-2.5-flash", needs_base_url: false, free: "Free tier with daily limits", keys_url: "https://aistudio.google.com/apikey" },
+  { id: "groq", name: "Groq (Llama, Qwen and more)", key_field: "groq_api_key", default_model: "llama-3.3-70b-versatile", needs_base_url: false, free: "Free tier with rate limits", keys_url: "https://console.groq.com/keys" },
+  { id: "openrouter", name: "OpenRouter (hundreds of models)", key_field: "openrouter_api_key", default_model: "openrouter/auto", needs_base_url: false, free: "Models ending in :free cost nothing", keys_url: "https://openrouter.ai/settings/keys" },
+  { id: "deepseek", name: "DeepSeek", key_field: "deepseek_api_key", default_model: "deepseek-chat", needs_base_url: false, free: "", keys_url: "https://platform.deepseek.com/api_keys" },
+  { id: "mistral", name: "Mistral", key_field: "mistral_api_key", default_model: "mistral-large-latest", needs_base_url: false, free: "Free experiment plan", keys_url: "https://console.mistral.ai/api-keys" },
+  { id: "ollama", name: "Ollama (free, runs on your own server)", key_field: null, default_model: "llama3.1", needs_base_url: true, free: "Completely free; runs on your hardware", keys_url: "https://ollama.com/download" },
+  { id: "custom", name: "Any other OpenAI-compatible API", key_field: "custom_ai_api_key", default_model: "", needs_base_url: true, free: "", keys_url: "" },
+];
+const DEMO_MODELS: Record<string, string[]> = {
+  anthropic: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+  openai: ["gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini"],
+  gemini: ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite"],
+  groq: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen/qwen3-32b"],
+  openrouter: ["openrouter/auto", "meta-llama/llama-3.3-70b-instruct:free", "google/gemini-2.5-flash", "openai/gpt-4.1"],
+  deepseek: ["deepseek-chat", "deepseek-reasoner"],
+  mistral: ["mistral-large-latest", "mistral-small-latest"],
+  ollama: ["llama3.1", "qwen2.5:14b", "gemma3:12b"],
+  custom: [],
+};
 const demoSettings = new Map<string, [string, "portal" | "server"]>([
   ["anthropic_api_key", ["sk-ant-demo-7f3a", "portal"]], ["s3_bucket", ["cosmos-shorts-media", "portal"]],
   ["s3_region", ["auto", "portal"]], ["s3_endpoint_url", ["https://demo.r2.cloudflarestorage.com", "portal"]],
@@ -303,12 +337,20 @@ const demoSettings = new Map<string, [string, "portal" | "server"]>([
   ["meta_app_secret", ["meta-demo-secret-b2e9", "portal"]],
 ]);
 
+function demoAiReady(): boolean {
+  const provider = demoSettings.get("ai_provider")?.[0] ?? "anthropic";
+  const p = DEMO_AI_PROVIDERS.find((x) => x.id === provider);
+  if (!p) return false;
+  if (p.id === "custom") return demoSettings.has("ai_base_url") && demoSettings.has("ai_model");
+  return !p.key_field || demoSettings.has(p.key_field);
+}
+
 function settingsView(): SettingsGroup[] {
   return SETTING_GROUPS.map(([group, title, fields]) => ({
     group, title,
-    fields: fields.map(([key, label, secret, placeholder]) => {
+    fields: fields.map(([key, label, secret, placeholder, options]) => {
       const v = demoSettings.get(key);
-      return { key, label, secret, placeholder: placeholder ?? "", source: v ? v[1] : "none",
+      return { key, label, secret, placeholder: placeholder ?? "", options: options ?? [], source: v ? v[1] : "none",
         preview: v ? (secret ? `••••${v[0].slice(-4)}` : v[0]) : null };
     }),
   }));
@@ -635,15 +677,15 @@ export const demoApi: StudioApi = {
       redirect_urls: { meta: "https://api.your-domain.com/api/accounts/meta/callback",
         google: "https://api.your-domain.com/api/accounts/youtube/callback" },
       steps: [
-        { id: "claude", title: "Add your Claude API key", done: has("anthropic_api_key"), optional: false, href: "/setup#anthropic" },
+        { id: "ai", title: "Choose an AI model and add its key", done: demoAiReady(), optional: false, href: "/ai" },
         { id: "storage", title: "Connect media storage (S3 or R2)",
           done: has("s3_bucket") && has("aws_access_key_id") && has("aws_secret_access_key"), optional: false, href: "/setup#storage" },
-        { id: "pexels", title: "Add a Pexels key for stock photos and video", done: has("pexels_api_key"), optional: false, href: "/setup#pexels" },
+        { id: "pexels", title: "Add a free Pexels or Pixabay key for stock photos and video", done: has("pexels_api_key") || has("pixabay_api_key"), optional: false, href: "/ai#visuals" },
         { id: "meta_app", title: "Add your Meta app ID and secret", done: has("meta_app_id") && has("meta_app_secret"), optional: false, href: "/setup#meta" },
         { id: "facebook", title: "Connect your Facebook Page", done: DEMO_ACCOUNTS.some((a) => a.platform === "facebook"), optional: false, href: "/accounts" },
         { id: "brief", title: "Create a channel brief", done: getBriefs().length > 0, optional: false, href: "/briefs" },
         { id: "music", title: "Add licensed background music (needed for videos)", done: getTracks().length > 0, optional: true, href: "/music" },
-        { id: "voice", title: "Add an ElevenLabs key for voiceovers (needed for videos)", done: has("elevenlabs_api_key"), optional: true, href: "/setup#elevenlabs" },
+        { id: "voice", title: "Choose a voice for videos (free voices work without a key)", done: true, optional: true, href: "/ai#voice" },
         { id: "goal", title: "Set a views goal", done: getGoals().length > 0, optional: true, href: "/analytics" },
       ],
     };
@@ -657,7 +699,27 @@ export const demoApi: StudioApi = {
     }
     return wait(settingsView());
   },
+  aiProviders: () => wait(DEMO_AI_PROVIDERS),
+  aiModels: (provider: string) => {
+    const p = DEMO_AI_PROVIDERS.find((x) => x.id === provider);
+    if (p?.key_field && !demoSettings.has(p.key_field))
+      return wait({ models: [] as string[], message: `Add your ${p.name} API key` });
+    return wait({ models: DEMO_MODELS[provider] ?? [], message: null as string | null });
+  },
   testSettings: (group: string) => {
+    if (group === "ai") {
+      const provider = demoSettings.get("ai_provider")?.[0] ?? "anthropic";
+      const p = DEMO_AI_PROVIDERS.find((x) => x.id === provider)!;
+      if (!demoAiReady()) return wait({ ok: false, message: p.needs_base_url && !p.key_field ? "Add the server's base URL" : `Add your ${p.name} API key` });
+      const model = demoSettings.get("ai_model")?.[0] || p.default_model;
+      return wait({ ok: true, message: `${p.name} works. The agents will use ${model} (demo: no real request was made)` });
+    }
+    if (group === "voice") {
+      const v = demoSettings.get("voice_provider")?.[0] ?? "auto";
+      if ((v === "elevenlabs") && !demoSettings.has("elevenlabs_api_key")) return wait({ ok: false, message: "Add your ElevenLabs key" });
+      if (v === "openai" && !demoSettings.has("openai_api_key")) return wait({ ok: false, message: "OpenAI voices use your OpenAI key: add it under AI model" });
+      return wait({ ok: true, message: "Voice works (demo: no real request was made)" });
+    }
     const fields = SETTING_GROUPS.find(([g]) => g === group)?.[2] ?? [];
     const missing = fields.filter(([key, , secret]) => secret && !demoSettings.has(key));
     return wait(missing.length

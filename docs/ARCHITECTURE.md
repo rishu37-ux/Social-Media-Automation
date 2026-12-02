@@ -257,7 +257,7 @@ surfaced in the dashboard from the YouTube API.
 | Auth (users) | **Clerk** (`@clerk/nextjs` middleware + `<SignIn/>`); FastAPI verifies the ~60 s RS256 session token against Clerk's JWKS (issuer, expiry, `azp` origin); local `users`/`memberships` tables give RBAC owner / editor / viewer per workspace | Hosted MFA, social login, session management |
 | Backend API | **FastAPI** (Python 3.12), Pydantic v2, SQLAlchemy 2 async, Alembic | Same language as the agent + media stack |
 | Orchestration | **LangGraph** + `AsyncPostgresSaver` checkpointer | Durable, resumable runs with HITL |
-| LLM | **Claude API** via the official `anthropic` Python SDK | Structured outputs, prompt caching |
+| LLM | **Any provider**: Claude via the `anthropic` SDK (structured outputs, prompt caching); ChatGPT, Gemini, Groq, OpenRouter, DeepSeek, Mistral, Ollama or a custom endpoint via the `openai` SDK (OpenAI-compatible APIs, JSON validated against the same schemas) | Chosen on the portal's AI page |
 | Jobs | **Celery** + Redis broker, Celery beat for schedules and metric syncs; separate queues `render` (CPU/FFmpeg), `publish`, `sync` | Rendering isolated and horizontally scaled |
 | Database | **PostgreSQL 16** + **TimescaleDB** hypertable for `post_metrics` | Relational core + time-series analytics in one engine |
 | Object storage | S3 or Cloudflare R2, private bucket, presigned GET URLs (Meta pulls the video from them), lifecycle rule to archive raw clips after 30 days | – |
@@ -323,7 +323,7 @@ Social-Media-Automation/
 │       │   ├── config.py           # pydantic-settings
 │       │   ├── security.py         # token encryption (AES-GCM)
 │       │   ├── integrations.py     # service keys: portal (encrypted) first, then .env
-│       │   └── llm.py              # Claude client + structured-output helper
+│       │   └── llm.py              # structured-output call for any provider (ai_providers.py lists them)
 │       ├── db/
 │       │   ├── session.py
 │       │   ├── models.py           # SQLAlchemy models

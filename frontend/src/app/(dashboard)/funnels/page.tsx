@@ -61,9 +61,9 @@ export default function FunnelsPage() {
   const meta = PLATFORMS.find((x) => x.id === platform)!;
 
   return (
-    <main className="flex flex-col gap-5 p-4 sm:p-6">
+    <main className="page">
       <div>
-        <h1 className="text-xl font-semibold">Funnels</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">Funnels</h1>
         <p className="text-sm text-neutral-500">
           Each platform separately: how many planned posts were created, approved, scheduled and published in the
           last 30 days, and how they performed.
@@ -102,7 +102,7 @@ function Overview({ d, color, label }: { d: PlatformOverview; color: string; lab
       </p>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <section className="rounded-xl border bg-white p-4" aria-label={`${label} funnel`}>
+        <section className="card p-4" aria-label={`${label} funnel`}>
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-medium">Funnel (last {d.days} days)</h2>
             <span className="hidden text-xs text-neutral-500 sm:block">% = share of the step above</span>
@@ -154,7 +154,7 @@ function Overview({ d, color, label }: { d: PlatformOverview; color: string; lab
       </div>
 
       {d.daily.length > 0 && (
-        <section className="rounded-xl border bg-white p-4">
+        <section className="card p-4">
           <h2 className="mb-2 font-medium">{label} views per day</h2>
           <div className="h-52">
             <ResponsiveContainer>
@@ -171,7 +171,7 @@ function Overview({ d, color, label }: { d: PlatformOverview; color: string; lab
       )}
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <section className="rounded-xl border bg-white p-4">
+        <section className="card p-4">
           <h2 className="mb-2 font-medium">Top posts</h2>
           {d.top_posts.length === 0 && <p className="text-sm text-neutral-500">No views recorded yet.</p>}
           <ol className="flex flex-col divide-y">
@@ -188,7 +188,7 @@ function Overview({ d, color, label }: { d: PlatformOverview; color: string; lab
           </ol>
         </section>
 
-        <section className="rounded-xl border bg-white p-4">
+        <section className="card p-4">
           <h2 className="mb-2 font-medium">All {label} posts ({d.posts.length})</h2>
           <ul className="flex flex-col divide-y">
             {posts.map((x) => {

@@ -80,10 +80,10 @@ export default function RunsPage() {
   });
 
   return (
-    <main className="flex flex-col gap-6 p-4 sm:p-6">
+    <main className="page">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">Agent runs</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">Agent runs</h1>
           <p className="text-sm text-neutral-500">
             Each run: the Strategist plans a batch of videos, then each video goes through script, render, your
             review and publishing.
@@ -132,7 +132,7 @@ export default function RunsPage() {
 function RunCard({ run }: { run: AgentRun }) {
   const counts = run.items.reduce<Record<string, number>>((acc, i) => ({ ...acc, [i.status]: (acc[i.status] ?? 0) + 1 }), {});
   return (
-    <section className="rounded-xl border bg-white">
+    <section className="card">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-3">
         <h2 className="font-medium">{run.niche ?? "Run"}</h2>
         <span className="text-xs text-neutral-500">started {fmt(run.created_at)}</span>

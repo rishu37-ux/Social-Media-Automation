@@ -21,7 +21,8 @@ No keys, database or backend needed. Sample data, with simulated agents:
 cd frontend && npm install && npm run demo
 ```
 
-Open http://localhost:3000. It opens on **Start**: pick Facebook, Instagram or YouTube and it walks you
+Open http://localhost:3000. It opens on the **Dashboard**: views, engagement, goal, per-platform funnels, top
+posts, what the agents are doing now, and a tile for every page. **Start** pick Facebook, Instagram or YouTube and it walks you
 through only that platform's steps, one at a time, in Hindi or English (toggle at the top). On **Agent runs**, click **Start run** to watch the Strategist plan
 and each video move through Creator → Render → Review. Approve or send videos back on
 **Approvals**. **Briefs** lets you create, edit and delete channel briefs (including which post
@@ -76,6 +77,20 @@ throwaway database. They reset its schema:
 ```bash
 TEST_DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/studio_test pytest -q
 ```
+
+## Any AI model, free voices, free visuals
+
+On **AI, voice & video** (`/ai`) the admin chooses:
+
+* **AI model** for the agents: Claude (Anthropic), ChatGPT (OpenAI), Gemini, Groq, OpenRouter, DeepSeek, Mistral,
+  Ollama (local, free) or any other OpenAI-compatible API (base URL + model typed by hand). The model list comes
+  from the provider; any model name can also be typed. Gemini, Groq, OpenRouter (`:free` models), Mistral and
+  Ollama have free options. Non-Anthropic replies are validated against the same Pydantic schemas.
+* **Voice**: automatic (ElevenLabs if its key is saved, else Edge), free **Edge** voices (Hindi by default, word
+  timings for captions; not an official Microsoft API), free offline **Piper** voices (models baked into the
+  Docker image), ElevenLabs, or OpenAI voices.
+* **Clips and photos**: free Pexels and Pixabay keys; Pixabay is used when Pexels has nothing. AI text-to-video
+  (Veo, Runway…) is paid, so it stays an adapter slot in `pipeline/visuals.py`.
 
 ## Everything else is set up in the portal
 

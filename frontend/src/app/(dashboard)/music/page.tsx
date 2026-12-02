@@ -15,9 +15,9 @@ export default function MusicPage() {
   const isAdmin = me.data?.is_admin ?? false;
 
   return (
-    <main className="flex flex-col gap-6 p-4 sm:p-6">
+    <main className="page">
       <div>
-        <h1 className="text-xl font-semibold">Music</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">Music</h1>
         <p className="text-sm text-neutral-500">
           Background music for reels and videos. Every track needs a licence that allows commercial use on Facebook,
           Instagram and YouTube. Without any tracks, videos use the voiceover alone.
@@ -61,7 +61,7 @@ function TrackRow({ track: t, canDelete }: { track: MusicTrack; canDelete: boole
     },
   });
   return (
-    <li className="flex flex-col gap-1 rounded-xl border bg-white p-3 text-sm">
+    <li className="flex flex-col gap-1 card p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{t.title}</span>
         {t.artist && <span className="text-neutral-500">{t.artist}</span>}
@@ -112,7 +112,7 @@ function CommonsForm() {
     },
   });
   return (
-    <form className="flex flex-col gap-3 rounded-xl border bg-white p-4"
+    <form className="flex flex-col gap-3 card p-4"
       onSubmit={(e) => { e.preventDefault(); if (title.trim()) add.mutate(); }}>
       <h2 className="font-medium">Add from Wikimedia Commons</h2>
       <p className="text-sm text-neutral-500">
@@ -170,7 +170,7 @@ function UploadForm() {
   });
 
   return (
-    <form className="flex flex-col gap-3 rounded-xl border bg-white p-4"
+    <form className="flex flex-col gap-3 card p-4"
       onSubmit={(e) => { e.preventDefault(); if (ready) upload.mutate(); }}>
       <h2 className="font-medium">Upload your own track</h2>
       <p className="text-sm text-neutral-500">

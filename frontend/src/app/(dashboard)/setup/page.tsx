@@ -8,7 +8,14 @@ import { useStudioSession } from "@/lib/session";
 
 /** Short how-to shown under each service: where to get the key. */
 const HELP: Record<string, React.ReactNode> = {
-  anthropic: <>Create a key at console.anthropic.com → API keys. The agents (Strategist, Creator, Publisher) use it.</>,
+  ai: (
+    <>
+      The AI behind the agents. Choose the provider and paste its key; the easiest place is{" "}
+      <Link href="/ai" className="text-blue-700 underline">AI, voice &amp; video</Link>, which also lists models.
+    </>
+  ),
+  voice: <>Voice for videos. &quot;auto&quot; uses ElevenLabs when its key is saved, else free Edge voices.</>,
+  pixabay: <>Free key from pixabay.com/api/docs. A second source of free stock photos and video.</>,
   storage: (
     <>
       Rendered videos and images are stored here; Facebook downloads them from it. Create a private bucket and an
@@ -16,7 +23,6 @@ const HELP: Record<string, React.ReactNode> = {
     </>
   ),
   pexels: <>Free key from pexels.com/api. Used for stock photos and b-roll.</>,
-  elevenlabs: <>Key and a voice ID from elevenlabs.io. Without it, videos use the free built-in voice.</>,
   meta: null, // has its own step list below
   google: <>Only needed for YouTube. Google Cloud console → OAuth client (Web application).</>,
 };
@@ -32,16 +38,16 @@ export default function SetupPage() {
   const doneCount = required.filter((s) => s.done).length;
 
   return (
-    <main className="flex flex-col gap-6 p-4 sm:p-6">
+    <main className="page">
       <div>
-        <h1 className="text-xl font-semibold">Setup</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">Setup</h1>
         <p className="text-sm text-neutral-500">
           Everything Social Studio needs, in one place. Keys you save here are encrypted and never shown again in
           full.
         </p>
       </div>
 
-      <section className="rounded-xl border bg-white p-4" aria-label="Checklist">
+      <section className="card p-4" aria-label="Checklist">
         {setup.isLoading && <p className="text-sm text-neutral-500">Loading…</p>}
         {setup.data && (
           <>
@@ -61,7 +67,7 @@ export default function SetupPage() {
                   {s.optional && <span className="text-xs text-neutral-400">optional</span>}
                   {!s.done && (
                     <Link href={s.href} className="ml-auto text-xs font-medium text-blue-700 underline">
-                      {s.href.startsWith("/setup") ? "Below" : "Open"} →
+                      Open →
                     </Link>
                   )}
                 </li>
@@ -105,7 +111,7 @@ function ServiceCard({ group, redirect }: { group: SettingsGroup; redirect?: str
   const runTest = useMutation({ mutationFn: () => client.testSettings(group.group), onSuccess: setTest });
 
   return (
-    <section id={group.group} className="scroll-mt-24 rounded-xl border bg-white p-4" aria-labelledby={`h-${group.group}`}>
+    <section id={group.group} className="scroll-mt-24 card p-4" aria-labelledby={`h-${group.group}`}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 id={`h-${group.group}`} className="font-medium">{group.title}</h2>
         <span className={`rounded-full px-2 py-0.5 text-xs ${configured ? "bg-emerald-100 text-emerald-900" : "bg-neutral-100 text-neutral-600"}`}>
@@ -122,10 +128,18 @@ function ServiceCard({ group, redirect }: { group: SettingsGroup; redirect?: str
         {group.fields.map((f) => (
           <div key={f.key} className="flex min-w-0 flex-col gap-1">
             <label htmlFor={`set-${f.key}`} className="text-sm font-medium">{f.label}</label>
-            <input id={`set-${f.key}`} className="input" type={f.secret ? "password" : "text"} autoComplete="off"
-              spellCheck={false} value={draft[f.key] ?? ""}
-              placeholder={f.preview ? (f.secret ? `Saved: ${f.preview}` : f.preview) : f.placeholder}
-              onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))} />
+            {f.options?.length ? (
+              <select id={`set-${f.key}`} className="input" value={draft[f.key] ?? f.preview ?? ""}
+                onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}>
+                {!f.preview && <option value="">{`Default (${f.placeholder})`}</option>}
+                {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            ) : (
+              <input id={`set-${f.key}`} className="input" type={f.secret ? "password" : "text"} autoComplete="off"
+                spellCheck={false} value={draft[f.key] ?? ""}
+                placeholder={f.preview ? (f.secret ? `Saved: ${f.preview}` : f.preview) : f.placeholder}
+                onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))} />
+            )}
             <span className="flex items-center gap-2 text-xs text-neutral-500">
               {f.source === "portal" && <>Saved here</>}
               {f.source === "server" && <>From the server&apos;s .env</>}

@@ -25,9 +25,9 @@ export default function ApprovalsPage() {
   if (isLoading) return <p className="p-6 text-sm text-neutral-500">Loading…</p>;
 
   return (
-    <main className="flex flex-col gap-4 p-4 sm:p-6">
+    <main className="page">
       <div>
-        <h1 className="text-xl font-semibold">Approvals</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">Approvals</h1>
         <p className="text-sm text-neutral-500">
           Posts wait here before the Publisher schedules them. Every post is checked against Facebook's monetization
           rules first; posts with problems can't be approved until they're fixed. Request changes to send a post back
@@ -65,7 +65,7 @@ function ApprovalCard({ item, busy: pending, canEdit, onDecide }: {
   // With blocking issues, "Request changes" can go without notes: the problems become the notes.
   const revisionNotes = notes.trim() || blocking.map((i) => i.message).join("\n");
   return (
-    <article className="flex flex-col gap-3 rounded-xl border bg-white p-4">
+    <article className="flex flex-col gap-3 card p-4">
       <Preview item={item} />
       <div className="flex items-center gap-2">
         <span className="rounded border border-neutral-300 px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-neutral-600">

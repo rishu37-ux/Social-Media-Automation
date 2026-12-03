@@ -262,3 +262,22 @@ async def mark_shared(draft_id: uuid.UUID, p: Principal = Depends(current_princi
         d.shared_at, d.shared_by = datetime.now(UTC), p.user_id
         await db.commit()
     return {"ok": True}
+
+
+# ---------- Platform playbook ----------
+
+@router.get("/playbook")
+async def get_playbook(timezone: str = "Asia/Kolkata", p: Principal = Depends(current_principal)):
+    """Research-based peak hours and content guidance per platform, plus your own measured best hours."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    from app.agents import playbook
+
+    try:
+        ZoneInfo(timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(400, "unknown timezone") from None
+    async with SessionLocal() as db:
+        st = await settings_for(db, p.workspace_id)
+        await db.commit()
+    return playbook.payload(timezone, st.insights)

@@ -35,6 +35,8 @@ class ChannelBrief(BaseModel):
     videos_per_run: int = 5  # posts per run, across all formats (name kept for stored briefs)
     style_guide: str = ""
     banned_topics: list[str] = []
+    # The audience's timezone: posts are timed to its local peak hours (agents/playbook.py)
+    timezone: str = "Asia/Kolkata"
 
 
 class ContentIdea(BaseModel):

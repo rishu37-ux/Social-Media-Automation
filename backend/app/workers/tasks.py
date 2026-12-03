@@ -54,6 +54,7 @@ async def _start_run(run_id: str):
             await repo.recent_performance_summary(str(run.brief_id)),
             await _analyst_notes(brief_row.workspace_id)) if x),
         "recent_titles": list(recent),
+        "insights": await _analyst_insights(brief_row.workspace_id),
     }
     result = await _with_graph(build_strategy_graph, lambda g: g.ainvoke(
         state, {"configurable": {"thread_id": f"strategy-{run_id}"}}))
@@ -210,6 +211,14 @@ def sync_metrics():
 
 
 # ---------- Automation agents ----------
+
+async def _analyst_insights(workspace_id) -> dict | None:
+    from app.db.models import AutopilotSettings
+
+    async with SessionLocal() as db:
+        st = await db.get(AutopilotSettings, workspace_id)
+    return st.insights if st else None
+
 
 async def _analyst_notes(workspace_id) -> str:
     from app.automation.analyst import summary_text

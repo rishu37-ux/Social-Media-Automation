@@ -38,5 +38,6 @@ class StrategyState(TypedDict, total=False):
     run_id: str
     brief: ChannelBrief
     analytics_summary: str
+    insights: dict | None  # the Analyst's learnings (best hours etc.), see automation/analyst.py
     recent_titles: list[str]
     plan: ContentPlan

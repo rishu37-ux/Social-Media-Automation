@@ -26,6 +26,18 @@ class BriefIn(BaseModel):
     account_ids: list[uuid.UUID] = Field(min_length=1, max_length=3)
     formats: list[PostFormat] = Field(default_factory=lambda: [PostFormat.REEL], min_length=1)
     auto_publish: bool = False
+    timezone: str = Field("Asia/Kolkata", max_length=64)
+
+    @field_validator("timezone")
+    @classmethod
+    def known_timezone(cls, v: str) -> str:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(v)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("unknown timezone") from None
+        return v
 
     @field_validator("formats")
     @classmethod
@@ -62,6 +74,7 @@ def _out(row: ChannelBriefRow) -> dict:
         "formats": b.get("formats", ["reel"]),
         "account_ids": [str(a) for a in row.account_ids],
         "auto_publish": row.auto_publish,
+        "timezone": b.get("timezone", "Asia/Kolkata"),
     }
 
 
@@ -91,7 +104,7 @@ async def _validated(db: AsyncSession, body: BriefIn, p: Principal) -> tuple[Cha
     brief = ChannelBrief(
         niche=body.niche, audience=body.audience, tone=body.tone, language=body.language,
         platforms=sorted(platforms), formats=body.formats, videos_per_run=body.videos_per_run,
-        style_guide=body.style_guide, banned_topics=body.banned_topics,
+        style_guide=body.style_guide, banned_topics=body.banned_topics, timezone=body.timezone,
     )
     return brief, list(accounts)
 

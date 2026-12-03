@@ -1,7 +1,9 @@
 """Publisher: LLM adapts metadata per platform; plain code performs uploads."""
 import asyncio
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
+from app.agents import playbook
 from app.agents.prompts import PUBLISHER_SYSTEM
 from app.agents.schemas import Platform, PublishPlan, VideoScript
 from app.agents.state import ItemState
@@ -39,9 +41,14 @@ async def plan_publish_node(state: ItemState) -> dict:
                              {"platform": str(platform), "notes": report.notes_for_writer()})
     plan.posts = [p for p in plan.posts if p.platform not in problems]
 
+    # Times come from the plan (already at a peak hour for the first platform); each other platform
+    # moves to its own best hour within 3 hours of that (agents/playbook.py)
     floor = datetime.now(UTC) + timedelta(minutes=20)
+    tz = ZoneInfo(state["brief"].timezone)
+    when = idea.suggested_publish_at
+    planned = max(when if when.tzinfo else when.replace(tzinfo=UTC), floor)
     for post in plan.posts:
-        post.publish_at = max(post.publish_at, floor)
+        post.publish_at = max(playbook.nearest_peak(post.platform, planned, tz), floor)
     await repo.log_event(state["content_item_id"], "publisher", "publish_planned",
                          "Prepared captions for " + ", ".join(f"{p.platform.value} at {p.publish_at:%d %b %H:%M} UTC"
                                                               for p in plan.posts),

@@ -1,3 +1,4 @@
+from app.agents import playbook
 from app.agents.prompts import STRATEGIST_SYSTEM
 from app.agents.schemas import FACEBOOK_ONLY_FORMATS, ContentPlan, Platform, PostFormat
 from app.agents.state import StrategyState
@@ -10,6 +11,8 @@ async def strategist_node(state: StrategyState) -> dict:
         f"Plan {brief.videos_per_run} posts for the next 7 days, using only these formats: "
         f"{[f.value for f in brief.formats]}.\n\n"
         f"Performance of recent posts:\n{state.get('analytics_summary') or 'No data yet - explore 3 different formats.'}\n\n"
+        f"Platform playbook (research on when audiences are online and what they watch):\n"
+        f"{playbook.prompt_text(brief.platforms, brief.timezone, state.get('insights'))}\n\n"
         f"Recent titles (do not repeat):\n" + "\n".join(f"- {t}" for t in state.get("recent_titles", []))
     )
     plan = await structured_call(
@@ -27,4 +30,6 @@ async def strategist_node(state: StrategyState) -> dict:
             idea.target_platforms = [Platform.FACEBOOK]
         else:
             idea.target_platforms = [p for p in idea.target_platforms if p in brief.platforms] or brief.platforms
+    # Timing is done in code: each post goes to the best free peak hour for its platform
+    playbook.schedule_ideas(plan.ideas, brief.timezone, insights=state.get("insights"))
     return {"plan": plan}

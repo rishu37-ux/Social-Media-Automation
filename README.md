@@ -88,6 +88,28 @@ throwaway database. They reset its schema:
 TEST_DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/studio_test pytest -q
 ```
 
+## Agents that run the studio
+
+**Agents & workflow** (`/agents`) shows every agent as a live diagram (what each is doing now, what it takes in
+and produces), the activity of all agents, and the system architecture. Per-post agents: Strategist, Creator,
+Rules check, Renderer, you (review), Publisher. Studio-wide agents (`backend/app/automation/`), switched on with
+**Autopilot**:
+
+* **Autopilot** (every 30 min): keeps a set number of posts in the pipeline by starting runs from your briefs
+  (more when a views goal is behind), retries a failed post once, flags accounts that need reconnecting.
+* **Analyst** (every 6 h): best posting hours and strongest formats from real metrics, top posts; its notes go
+  into the Strategist's next plan.
+* **Distributor** (every 6 h): optionally shares strong Facebook posts to your other connected Pages, a couple at
+  a time and each post once per Page.
+
+**Share kit** (`/share`): list the Facebook groups you belong to; for each new post the AI writes a short,
+rules-checked intro per group, and you share it with one click (copy and open the group, or Facebook's share
+dialog). Group posting stays a human click on purpose: Facebook's API can't post to groups (removed in 2024), and
+automated group posting gets Pages flagged as spam.
+
+**Free music:** Music → **Add free tracks** finds tracks for every mood on Wikimedia Commons and adds only public
+domain, CC0 and CC BY files (credits go into captions automatically).
+
 ## Any AI model, free voices, free visuals
 
 On **AI, voice & video** (`/ai`) the admin chooses:

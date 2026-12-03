@@ -251,7 +251,7 @@ function StarterPack() {
         {s && s.state !== "idle" && (
           <p role="status" className={`mt-2 text-sm ${s.state === "failed" ? "text-red-700" : "text-ink"}`}>
             {s.state === "queued" && "Starting…"}
-            {s.state === "running" && `Searching and checking licences (${s.mood ?? "…"})… ${s.added ?? 0} added so far. This can take several minutes.`}
+            {s.state === "running" && `Checking ${s.checking ? `“${s.checking}”` : "tracks"} for ${s.mood ?? "…"}… ${s.added ?? 0} added so far. This can take several minutes.`}
             {s.state === "done" && `✓ Added ${s.added} tracks${s.skipped ? `; skipped ${s.skipped} that didn't pass` : ""}.`}
             {s.state === "failed" && `✕ ${s.error ?? "It didn't work"}. Try again later.`}
           </p>

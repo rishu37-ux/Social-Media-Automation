@@ -297,6 +297,13 @@ goals(id, workspace_id, social_account_id, metric, target, starts_on, days,
 post_metrics(time, publish_job_id, metrics jsonb)  -- Timescale hypertable
 post_events(id, content_item_id, created_at, actor, kind, message, data jsonb,
             user_id)  -- per-post activity log, GET /api/items/{id}/activity
+autopilot_settings(workspace_id, enabled, min_queue, retry_failed, cross_post, insights jsonb,
+                   last_tick_at)  -- Autopilot / Analyst / Distributor switches and learnings
+agent_events(id, workspace_id, created_at, agent, kind, message, data jsonb)  -- studio-wide agent log
+share_targets(id, workspace_id, name, url, kind, notes)  -- groups the team shares to by hand
+share_drafts(id, publish_job_id, target_id, text, shared_at, shared_by)  -- Share kit intros
+cross_posts(id, publish_job_id, social_account_id, remote_post_id)  -- Distributor shares to own Pages
+users(... email, password_hash)  -- built-in sign-in (AUTH_MODE=local)
 
 Deleting a workspace cascades to everything it owns. To disconnect a social
 account but keep its analytics, set social_accounts.status rather than deleting.
@@ -315,7 +322,7 @@ Social-Media-Automation/
 │   ├── Dockerfile                  # python 3.12 + ffmpeg
 │   ├── pyproject.toml
 │   ├── alembic.ini
-│   ├── migrations/versions/        # 0001 schema, 0002 Timescale, 0003 brief soft delete, 0004 formats/scheduler/goals, 0005 rules report, 0006 portal settings + music library, 0007 post activity log
+│   ├── migrations/versions/        # 0001 schema, 0002 Timescale, 0003 brief soft delete, 0004 formats/scheduler/goals, 0005 rules report, 0006 portal settings + music library, 0007 post activity log, 0008 local sign-in, 0009 automation agents
 │   ├── tests/                      # render, HITL graph, auth, Postgres integration
 │   └── app/
 │       ├── main.py                 # FastAPI app factory

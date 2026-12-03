@@ -345,7 +345,7 @@ export interface ShareKitPost {
   drafts: { id: string; target_id: string; text: string; shared_at: string | null }[];
 }
 
-export type StarterStatus = { state: "idle" | "queued" | "running" | "done" | "failed"; mood?: string; added?: number; skipped?: number; error?: string };
+export type StarterStatus = { state: "idle" | "queued" | "running" | "done" | "failed"; mood?: string; checking?: string; added?: number; skipped?: number; error?: string };
 
 export interface TeamMember { id: string; email: string; is_admin: boolean; created_at: string }
 

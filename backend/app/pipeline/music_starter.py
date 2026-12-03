@@ -22,13 +22,17 @@ MOOD_QUERIES = {
 }
 STATUS_KEY = "music:starter-pack"
 MIN_S, MAX_S = 45, 600
+TIME_BUDGET_S = 15 * 60  # stop after this long and report what was added
 
 
 def _get(client: httpx.Client, params: dict) -> dict:
     for _ in range(4):
         r = client.get(ms.API, params={**params, "format": "json", "formatversion": "2"}, headers=ms.HEADERS, timeout=30)
         if r.status_code == 429:
-            time.sleep(min(int(r.headers.get("retry-after", "30") or 30), 120))
+            wait = int(r.headers.get("retry-after", "30") or 30)
+            if wait > 120:
+                raise RuntimeError(f"Wikimedia asked us to wait {wait // 60} minutes")
+            time.sleep(wait)
             continue
         r.raise_for_status()
         time.sleep(1)  # one request a second at most
@@ -67,8 +71,12 @@ async def add_starter_pack(per_mood: int = 2, user_id: uuid.UUID | None = None, 
     async with SessionLocal() as db:
         have = set((await db.execute(select(MusicTrack.source_page))).scalars())
     added, skipped = [], []
+    deadline = time.monotonic() + TIME_BUDGET_S
     with httpx.Client(follow_redirects=True) as client:
         for mood, query in MOOD_QUERIES.items():
+            if time.monotonic() > deadline:
+                skipped.append(f"{mood}: stopped, time limit reached")
+                continue
             if status:
                 status({"state": "running", "mood": mood, "added": len(added)})
             count = 0
@@ -78,8 +86,10 @@ async def add_starter_pack(per_mood: int = 2, user_id: uuid.UUID | None = None, 
                 skipped.append(f"{mood}: search failed ({exc})")
                 continue
             for title in titles:
-                if count >= per_mood:
+                if count >= per_mood or time.monotonic() > deadline:
                     break
+                if status:
+                    status({"state": "running", "mood": mood, "added": len(added), "checking": title.removeprefix("File:")})
                 page = "https://commons.wikimedia.org/wiki/" + title.replace(" ", "_")
                 if page in have:
                     continue

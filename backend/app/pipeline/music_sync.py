@@ -67,7 +67,10 @@ def _polite_get(client: httpx.Client, url: str, **kw) -> httpx.Response:
         r = client.get(url, headers=HEADERS, **kw)
         if r.status_code != 429 or attempt == 3:
             return r
-        time.sleep(min(int(r.headers.get("retry-after", "20") or 20), 120))
+        wait = int(r.headers.get("retry-after", "20") or 20)
+        if wait > 120:  # asked to stay away for long: give up on this file rather than stall
+            raise RuntimeError(f"Wikimedia asked us to wait {wait // 60} minutes; try again later")
+        time.sleep(wait)
     return r
 
 

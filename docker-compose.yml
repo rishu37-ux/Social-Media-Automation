@@ -1,63 +1,84 @@
+# Social Studio: everything in one place. Start with ./start.sh (see docs/SETUP.md).
+# Local:  ./start.sh                     -> http://localhost:3000
+# Online: ./start.sh studio.example.com  -> https://studio.example.com (Caddy gets the certificate)
+
+x-backend: &backend
+  image: social-studio-backend:latest
+  pull_policy: never  # built once by the "migrate" service below
+  env_file: .env
+  restart: unless-stopped
+  volumes: [media:/data/media]
+  extra_hosts: ["host.docker.internal:host-gateway"]  # reach Ollama running on the same server
+
+x-db-env: &dbenv
+  DATABASE_URL: postgresql+asyncpg://studio:studio@db:5432/studio
+  CHECKPOINT_DB_URL: postgresql://studio:studio@db:5432/studio
+  REDIS_URL: redis://redis:6379/0
+
 services:
   db:
     image: timescale/timescaledb:2.17.2-pg16
     environment: { POSTGRES_USER: studio, POSTGRES_PASSWORD: studio, POSTGRES_DB: studio }
     volumes: [pgdata:/var/lib/postgresql/data]
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U studio -d studio"]
       interval: 2s
       retries: 30
+
   redis:
     image: redis:7.4-alpine
+    restart: unless-stopped
+
   migrate:
-    # One-shot: Alembic schema migrations, then LangGraph checkpoint tables.
+    # Builds the backend image once, then runs the database migrations and exits.
+    <<: *backend
     build: { context: ., dockerfile: backend/Dockerfile }
+    pull_policy: build
+    restart: "no"
     command: sh -c "alembic upgrade head && python -m app.db.init_checkpoints"
-    env_file: .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://studio:studio@db:5432/studio
-      CHECKPOINT_DB_URL: postgresql://studio:studio@db:5432/studio
+      <<: *dbenv
       REQUIRE_TIMESCALE: "1"
     depends_on:
       db: { condition: service_healthy }
+
   api:
-    build: { context: ., dockerfile: backend/Dockerfile }
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
-    env_file: .env
-    environment:
-      DATABASE_URL: postgresql+asyncpg://studio:studio@db:5432/studio
-      CHECKPOINT_DB_URL: postgresql://studio:studio@db:5432/studio
-      REDIS_URL: redis://redis:6379/0
-    ports: ["8000:8000"]
-    volumes: [media:/data/media]
+    <<: *backend
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips "*"
+    environment: *dbenv
+    ports: ["127.0.0.1:8000:8000"]  # only this machine; the internet reaches it through Caddy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 10s
+      retries: 6
     depends_on: &aftermigrate
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_started }
+
   worker-agents:
-    build: { context: ., dockerfile: backend/Dockerfile }
+    <<: *backend
     command: celery -A app.workers.celery_app worker -Q agents -c 4
-    env_file: .env
-    volumes: [media:/data/media]
     environment: &workerenv
+      <<: *dbenv
       PROCESS_ROLE: worker
-      DATABASE_URL: postgresql+asyncpg://studio:studio@db:5432/studio
-      CHECKPOINT_DB_URL: postgresql://studio:studio@db:5432/studio
-      REDIS_URL: redis://redis:6379/0
     depends_on: *aftermigrate
+
   worker-publish:
-    build: { context: ., dockerfile: backend/Dockerfile }
+    <<: *backend
     command: celery -A app.workers.celery_app worker -Q publish,sync -c 4
-    env_file: .env
-    volumes: [media:/data/media]
     environment: *workerenv
     depends_on: *aftermigrate
+
   beat:
-    build: { context: ., dockerfile: backend/Dockerfile }
-    command: celery -A app.workers.celery_app beat
-    env_file: .env
+    # Scheduler: publishes due posts every minute, metrics every 3 h, Autopilot every 30 min
+    <<: *backend
+    command: celery -A app.workers.celery_app beat -s /tmp/celerybeat-schedule
     environment: *workerenv
-    depends_on: [redis]
+    depends_on: *aftermigrate
+
   web:
+    image: social-studio-web:latest
     build:
       context: .
       dockerfile: frontend/Dockerfile
@@ -65,8 +86,26 @@ services:
         NEXT_PUBLIC_API_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
         NEXT_PUBLIC_AUTH_MODE: ${AUTH_MODE:-local}
         NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
-    ports: ["3000:3000"]
+    restart: unless-stopped
+    ports: ["127.0.0.1:3000:3000"]
     depends_on: [api]
+
+  caddy:
+    # Only with a domain (COMPOSE_PROFILES=public, set by ./start.sh <domain>): automatic HTTPS
+    image: caddy:2.8-alpine
+    profiles: [public]
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [web, api]
+
 volumes:
   pgdata:
   media:
+  caddy_data:
+  caddy_config:

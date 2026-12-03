@@ -7,3 +7,5 @@ node_modules/
 renders/
 *.tsbuildinfo
 .env.local
+
+backups/

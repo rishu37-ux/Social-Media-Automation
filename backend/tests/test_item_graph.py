@@ -61,7 +61,8 @@ def test_revise_then_approve_publishes_once(monkeypatch):
     monkeypatch.setattr(G, "render_video",
                         lambda *a: RenderedAsset(media_type="video", media_s3_key="v", thumbnail_s3_key="t",
                                                  duration_s=30, music_license="Pixabay Content License"))
-    stub_repo(monkeypatch)
+    events = []
+    stub_repo(monkeypatch, events=events)
 
     graph = G.build_item_graph().compile(checkpointer=InMemorySaver(serde=G.CHECKPOINT_SERDE))
     cfg = {"configurable": {"thread_id": "item-1"}}
@@ -78,6 +79,8 @@ def test_revise_then_approve_publishes_once(monkeypatch):
         assert r["review"] == "approved" and calls["publish"] == 1
         assert r["script"].title == "draft-2"
         assert r["results"] == [{"platform": "youtube", "status": "scheduled"}]
+        # one review request per draft, not another one when the approval resumes the run
+        assert [k for _, k in events].count("review_requested") == 2
 
     asyncio.run(run())
 

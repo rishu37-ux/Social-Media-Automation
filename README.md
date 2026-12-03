@@ -15,11 +15,17 @@ vertical videos to **YouTube Shorts, Instagram Reels and Facebook Reels**.
 
 ## Start it (ready to use)
 
-You need [Docker](https://docs.docker.com/get-docker/). Then, in this folder:
+**Step-by-step setup guide (Hindi), with free options for every key: [`docs/SETUP.md`](docs/SETUP.md).**
+
+You need [Docker](https://docs.docker.com/get-docker/). On a server with a domain pointing at it:
 
 ```bash
-./start.sh
+./start.sh studio.example.com
 ```
+
+That serves everything on `https://studio.example.com` (Caddy gets the certificate). On your own computer, run
+`./start.sh` without a domain and open http://localhost:3000. Back up with `./backup.sh`; update with
+`git pull && ./start.sh`.
 
 The first run creates `.env` with a fresh encryption key (back it up), then builds and starts everything:
 database, Redis, API, agent and publishing workers, scheduler and the dashboard. Open

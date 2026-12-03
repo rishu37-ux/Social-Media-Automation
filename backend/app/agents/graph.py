@@ -1,7 +1,7 @@
 """LangGraph wiring.
 
 strategy_graph:  START -> strategist -> END
-item_graph:      START -> creator -> check_content -> render -> human_review --approved--> plan_publish -> publish -> END
+item_graph:      START -> creator -> check_content -> render -> request_review -> human_review --approved--> plan_publish -> publish -> END
                             ^              |                         |--revise--> creator
                             '-- auto-fix --'                         '--rejected--> END
 """
@@ -96,7 +96,9 @@ async def render_node(state: ItemState) -> dict:
     return {"asset": asset, "compliance": compliance}
 
 
-async def human_review_node(state: ItemState) -> dict:
+async def request_review_node(state: ItemState) -> dict:
+    """Side effects before the pause, in their own step: LangGraph re-runs the interrupted step from
+    its start when it resumes, so anything here would otherwise happen twice."""
     blocked = not (state.get("compliance") or {}).get("ok", True)
     # Auto-publish only clean posts; anything the rules check blocked waits for a person.
     if not blocked and await repo.channel_auto_publish(state["content_item_id"]):
@@ -106,6 +108,15 @@ async def human_review_node(state: ItemState) -> dict:
     await repo.set_item_status(state["content_item_id"], "awaiting_approval")
     await repo.log_event(state["content_item_id"], "system", "review_requested", "Waiting for your review.",
                          {"blocked": blocked})
+    return {"review": "pending"}
+
+
+def route_after_request(state: ItemState) -> Literal["plan_publish", "human_review"]:
+    return "plan_publish" if state.get("review") == "approved" else "human_review"
+
+
+async def human_review_node(state: ItemState) -> dict:
+    blocked = not (state.get("compliance") or {}).get("ok", True)
     # Pauses the run; state is checkpointed in Postgres. The API resumes it with
     # Command(resume={"decision": ..., "notes": ...}) when the operator acts.
     decision = interrupt(
@@ -144,6 +155,7 @@ def build_item_graph() -> StateGraph:
     g.add_node("creator", creator_node)
     g.add_node("check_content", check_content_node)
     g.add_node("render", render_node)
+    g.add_node("request_review", request_review_node)
     g.add_node("human_review", human_review_node)
     g.add_node("plan_publish", plan_publish_node)
     g.add_node("publish", publish_node)
@@ -151,7 +163,8 @@ def build_item_graph() -> StateGraph:
     g.add_edge(START, "creator")
     g.add_edge("creator", "check_content")
     g.add_conditional_edges("check_content", route_after_check)
-    g.add_edge("render", "human_review")
+    g.add_edge("render", "request_review")
+    g.add_conditional_edges("request_review", route_after_request)
     g.add_conditional_edges("human_review", route_after_review)
     g.add_edge("plan_publish", "publish")
     g.add_edge("publish", END)

@@ -12,11 +12,20 @@ celery.conf.update(
         "app.workers.tasks.run_item": {"queue": "agents"},
         "app.workers.tasks.resume_item": {"queue": "agents"},
         "app.workers.tasks.start_run": {"queue": "agents"},
-        "app.workers.tasks.publish_at_slot": {"queue": "publish"},
+        "app.workers.tasks.dispatch_due_posts": {"queue": "publish"},
+        "app.workers.tasks.publish_queued_job": {"queue": "publish"},
         "app.workers.tasks.sync_metrics": {"queue": "sync"},
+        "app.workers.tasks.autopilot_all": {"queue": "sync"},
+        "app.workers.tasks.grow_all": {"queue": "sync"},
+        "app.workers.tasks.automation_now": {"queue": "sync"},
+        "app.workers.tasks.music_starter_pack": {"queue": "sync"},
     },
     beat_schedule={
+        "dispatch-due-posts": {"task": "app.workers.tasks.dispatch_due_posts", "schedule": 60.0},
         "sync-metrics": {"task": "app.workers.tasks.sync_metrics", "schedule": crontab(minute=17, hour="*/3")},
+        # Automation agents (app/automation/)
+        "autopilot": {"task": "app.workers.tasks.autopilot_all", "schedule": crontab(minute="*/30")},
+        "analyst-distributor": {"task": "app.workers.tasks.grow_all", "schedule": crontab(minute=41, hour="*/6")},
     },
     timezone="UTC",
 )

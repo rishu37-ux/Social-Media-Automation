@@ -1,6 +1,7 @@
 """Contracts passed between agents. Every hand-off is schema-validated."""
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -11,20 +12,37 @@ class Platform(StrEnum):
     FACEBOOK = "facebook"
 
 
+class PostFormat(StrEnum):
+    REEL = "reel"      # vertical short video: Facebook/Instagram Reels, YouTube Shorts
+    VIDEO = "video"    # landscape video, 3+ minutes (Facebook)
+    PHOTO = "photo"    # single image with caption (Facebook)
+    TEXT = "text"      # text-only post (Facebook)
+    STORY = "story"    # 24-hour vertical image story (Facebook)
+
+
+# Only reels go to every platform; the other formats are published to Facebook.
+FACEBOOK_ONLY_FORMATS = frozenset({PostFormat.VIDEO, PostFormat.PHOTO, PostFormat.TEXT, PostFormat.STORY})
+VIDEO_FORMATS = frozenset({PostFormat.REEL, PostFormat.VIDEO})
+
+
 class ChannelBrief(BaseModel):
     niche: str
     audience: str
     tone: str
     language: str = "en"
     platforms: list[Platform]
-    videos_per_run: int = 5
+    formats: list[PostFormat] = [PostFormat.REEL]
+    videos_per_run: int = 5  # posts per run, across all formats (name kept for stored briefs)
     style_guide: str = ""
     banned_topics: list[str] = []
+    # The audience's timezone: posts are timed to its local peak hours (agents/playbook.py)
+    timezone: str = "Asia/Kolkata"
 
 
 class ContentIdea(BaseModel):
     working_title: str
-    hook: str = Field(description="First 2 seconds of voiceover; must stop the scroll")
+    format: PostFormat = PostFormat.REEL
+    hook: str = Field(description="Opening line: first 2 s of a video, or the first line of a post")
     angle: str
     why_now: str = Field(description="Reasoning tied to analytics or trends")
     target_platforms: list[Platform]
@@ -57,6 +75,18 @@ class VideoScript(BaseModel):
     )
 
 
+class StaticPost(BaseModel):
+    """Photo, text or story post written by the Creator."""
+    title: str = Field(description="Internal label for the dashboard, <= 90 chars")
+    caption: str = Field(description="Post text. For text posts this is the whole post")
+    overlay_text: str = Field(description="Photo/story only: max 8 words drawn on the image; empty for text posts")
+    image_prompt: str = Field(description="Photo/story only: what the image shows, no identifiable faces or logos")
+    stock_keywords: list[str] = Field(description="Photo/story only: 2-4 keywords for stock photo search")
+    alt_text: str = Field(description="Photo/story only: image description for screen readers")
+    hashtags: list[str]
+    uses_realistic_synthetic_media: bool = False
+
+
 class PlatformPost(BaseModel):
     platform: Platform
     caption: str
@@ -70,7 +100,10 @@ class PublishPlan(BaseModel):
 
 
 class RenderedAsset(BaseModel):
-    video_s3_key: str
-    thumbnail_s3_key: str
-    duration_s: float
+    media_type: Literal["video", "image", "none"]
+    media_s3_key: str | None = None  # None for text posts
+    thumbnail_s3_key: str | None = None
+    duration_s: float = 0
     attributions: list[str] = []
+    music_source: str | None = None   # which track/library the background music came from
+    music_license: str | None = None  # its licence, as recorded in the music library

@@ -131,16 +131,36 @@ Design rules:
   enabled and `stop_reason == "refusal"` is checked before use.
 * **Prompt caching:** the channel brief + style guide is a stable system prompt
   with a cache breakpoint, so a batch of 10 scripts pays for it once.
+* **Automatic rules check** (`app/compliance/`): before render, the draft is checked for
+  engagement bait (Meta's react/comment/share/tag/vote baiting, in English, Hindi and Hinglish),
+  the brief's banned topics and copies of earlier posts; after render, for music without a licence
+  on record. Blocking problems send the draft back to the Creator automatically (up to 2 times);
+  after that a person decides. Blocked posts never auto-publish and the API refuses to approve them.
+  The Publisher's per-platform captions are checked again (length and hashtag limits too), rewritten
+  once, and a platform that still fails is skipped with the reason recorded. Clickbait, health/money
+  claims and hashtag stuffing are warnings only.
 * **Idempotency:** each publish job has a unique key; the Publisher skips a
   platform that already has a remote post ID, so graph retries never
   double-post.
 
 ---
 
-## 3. Content generation pipeline (faceless vertical video)
+## 3. Content generation pipeline
 
-Target output: **1080×1920, 30 fps, H.264 high / AAC 48 kHz, 20–60 s**, which
-is valid for YouTube Shorts, Instagram Reels and Facebook Reels at once.
+Each brief picks its **post formats**; the Strategist plans a daily mix within them:
+
+| Format | Output | Platforms |
+|---|---|---|
+| reel | 1080×1920 video, 20–60 s | YouTube Shorts, Instagram Reels, Facebook Reels |
+| video | 1920×1080 video, 3–6 min, bottom subtitles | Facebook |
+| photo | 1080×1350 image: stock photo + the hook drawn on it | Facebook |
+| story | 1080×1920 image, visible 24 h | Facebook |
+| text | caption only | Facebook |
+
+Videos: **30 fps, H.264 high / AAC 48 kHz**. Images: Pexels Photos API, cover-crop,
+darkened centre band, text in Noto Sans (Noto Sans Devanagari for Hindi, shaped with
+Pillow's raqm layout). Every agent prompt includes Facebook's monetization rules
+(no engagement bait, original content only).
 
 | Stage | Primary | Fallback / notes |
 |---|---|---|
@@ -151,6 +171,7 @@ is valid for YouTube Shorts, Instagram Reels and Facebook Reels at once.
 | Music | Curated library of tracks you hold a licence for (YouTube Audio Library, Pixabay Music, or a paid library such as Epidemic Sound) tagged by mood/BPM; licence proof stored per track | Generated music only from a vendor whose terms grant commercial rights |
 | Composition | FFmpeg: scale/crop each clip to 9:16, concat, burn captions, side-chain duck music under voice, loudness-normalise to −14 LUFS | – |
 | Thumbnail | Frame grab + title overlay (Pillow) | – |
+| Photo / story image | Pexels Photos + Pillow (`pipeline/images.py`) | – |
 
 **Copyright safety:** never fetch "free" music from arbitrary sites. Every
 track and stock clip is recorded in `media_assets` with `source`,
@@ -187,8 +208,19 @@ surfaced in the dashboard from the YouTube API.
      header `file_url: <S3 presigned URL>` (or binary upload)
   3. `POST /{page-id}/video_reels upload_phase=finish&video_state=SCHEDULED&scheduled_publish_time=<unix>&description=…`
   * Native scheduling is supported here.
+* **Other Facebook formats** (`connectors/facebook.py`):
+  * long video: `POST graph-video…/{page-id}/videos` with `file_url`, `published=false` + `scheduled_publish_time`
+  * text: `POST /{page-id}/feed` with `message` (same scheduling fields)
+  * photo: `POST /{page-id}/photos` with `url` + `caption` (our scheduler)
+  * story: `POST /{page-id}/photos published=false` → `POST /{page-id}/photo_stories photo_id=…` (our scheduler; no story scheduling API)
+  * Facebook holds scheduled posts 10 min to ~1 month ahead; outside that, our scheduler publishes.
+* **Our scheduler:** posts the platform can't hold are stored on `publish_jobs` (`status=queued`,
+  `scheduled_for`, `request`). Celery beat runs `dispatch_due_posts` every minute, which claims due
+  rows with `FOR UPDATE SKIP LOCKED` and publishes each once. (Celery ETA tasks were dropped: on a
+  Redis broker a task waiting past the visibility timeout is re-delivered and could post twice.)
 * **Insights:** `GET /{ig-media-id}/insights?metric=views,reach,likes,comments,shares,saved`,
-  `GET /{video-id}/video_insights` for Pages.
+  `GET /{video-id}/video_insights` for Page videos, `GET /{post-id}/insights?metric=post_media_view`
+  (falling back to `post_impressions`) for photo and text posts. All are normalized to a `views` key.
 * **Webhooks:** subscribe to Page/IG webhooks for comments and mentions.
 
 ### YouTube
@@ -222,10 +254,10 @@ surfaced in the dashboard from the YouTube API.
 | Layer | Choice | Why |
 |---|---|---|
 | Frontend | **Next.js 15** (App Router, TypeScript), Tailwind + shadcn/ui, TanStack Query, FullCalendar for the content calendar, Recharts for analytics | SSR dashboard, typed API client generated from FastAPI's OpenAPI |
-| Auth (users) | Auth.js (or Clerk) issuing JWT; FastAPI verifies; RBAC: owner / editor / viewer per workspace | – |
+| Auth (users) | **Clerk** (`@clerk/nextjs` middleware + `<SignIn/>`); FastAPI verifies the ~60 s RS256 session token against Clerk's JWKS (issuer, expiry, `azp` origin); local `users`/`memberships` tables give RBAC owner / editor / viewer per workspace | Hosted MFA, social login, session management |
 | Backend API | **FastAPI** (Python 3.12), Pydantic v2, SQLAlchemy 2 async, Alembic | Same language as the agent + media stack |
 | Orchestration | **LangGraph** + `AsyncPostgresSaver` checkpointer | Durable, resumable runs with HITL |
-| LLM | **Claude API** via the official `anthropic` Python SDK | Structured outputs, prompt caching |
+| LLM | **Any provider**: Claude via the `anthropic` SDK (structured outputs, prompt caching); ChatGPT, Gemini, Groq, OpenRouter, DeepSeek, Mistral, Ollama or a custom endpoint via the `openai` SDK (OpenAI-compatible APIs, JSON validated against the same schemas) | Chosen on the portal's AI page |
 | Jobs | **Celery** + Redis broker, Celery beat for schedules and metric syncs; separate queues `render` (CPU/FFmpeg), `publish`, `sync` | Rendering isolated and horizontally scaled |
 | Database | **PostgreSQL 16** + **TimescaleDB** hypertable for `post_metrics` | Relational core + time-series analytics in one engine |
 | Object storage | S3 or Cloudflare R2, private bucket, presigned GET URLs (Meta pulls the video from them), lifecycle rule to archive raw clips after 30 days | – |
@@ -244,20 +276,37 @@ publish with the approving user.
 
 ```
 workspaces(id, name)
-users(id, email, ...) / memberships(user_id, workspace_id, role)
+users(id, clerk_user_id UNIQUE) / memberships(user_id, workspace_id, role)
 social_accounts(id, workspace_id, platform, external_id, display_name,
                 encrypted_token, token_expires_at, scopes, status)
-channel_briefs(id, workspace_id, niche, audience, tone, cadence_per_week,
-               platforms[], auto_publish bool, voice_id, style_guide)
+channel_briefs(id, workspace_id, brief jsonb, account_ids[], auto_publish,
+               deleted_at)  -- soft delete keeps runs and analytics
 campaigns(id, brief_id, starts_on, ends_on)
 agent_runs(id, campaign_id, langgraph_thread_id, status, started_at, ...)
-content_items(id, run_id, idea jsonb, script jsonb, status, approved_by)
+content_items(id, run_id, format, idea jsonb, script jsonb, status, approved_by)
 media_assets(id, content_item_id, kind, s3_key, duration_s,
              source, license, attribution)
 publish_jobs(id, content_item_id, social_account_id, scheduled_for,
-             idempotency_key UNIQUE, remote_post_id, status, error)
-post_metrics(time, publish_job_id, views, likes, comments, shares,
-             watch_time_s, ...)   -- Timescale hypertable
+             idempotency_key UNIQUE, remote_post_id, status, error,
+             request jsonb)  -- for posts our scheduler publishes
+app_settings(key, encrypted_value, updated_at, updated_by)  -- Setup page keys
+music_tracks(id, s3_key, title, artist, mood, duration_s, source, source_page,
+             license, attribution)  -- licensed background music
+goals(id, workspace_id, social_account_id, metric, target, starts_on, days,
+      timezone)  -- e.g. 1,000,000 views in 30 days; progress from post_metrics
+post_metrics(time, publish_job_id, metrics jsonb)  -- Timescale hypertable
+post_events(id, content_item_id, created_at, actor, kind, message, data jsonb,
+            user_id)  -- per-post activity log, GET /api/items/{id}/activity
+autopilot_settings(workspace_id, enabled, min_queue, retry_failed, cross_post, insights jsonb,
+                   last_tick_at)  -- Autopilot / Analyst / Distributor switches and learnings
+agent_events(id, workspace_id, created_at, agent, kind, message, data jsonb)  -- studio-wide agent log
+share_targets(id, workspace_id, name, url, kind, notes)  -- groups the team shares to by hand
+share_drafts(id, publish_job_id, target_id, text, shared_at, shared_by)  -- Share kit intros
+cross_posts(id, publish_job_id, social_account_id, remote_post_id)  -- Distributor shares to own Pages
+users(... email, password_hash)  -- built-in sign-in (AUTH_MODE=local)
+
+Deleting a workspace cascades to everything it owns. To disconnect a social
+account but keep its analytics, set social_accounts.status rather than deleting.
 ```
 
 ---
@@ -272,17 +321,22 @@ Social-Media-Automation/
 ├── backend/
 │   ├── Dockerfile                  # python 3.12 + ffmpeg
 │   ├── pyproject.toml
-│   ├── tests/                      # composer render test, HITL graph test
+│   ├── alembic.ini
+│   ├── migrations/versions/        # 0001 schema, 0002 Timescale, 0003 brief soft delete, 0004 formats/scheduler/goals, 0005 rules report, 0006 portal settings + music library, 0007 post activity log, 0008 local sign-in, 0009 automation agents
+│   ├── tests/                      # render, HITL graph, auth, Postgres integration
 │   └── app/
 │       ├── main.py                 # FastAPI app factory
 │       ├── core/
 │       │   ├── config.py           # pydantic-settings
 │       │   ├── security.py         # token encryption (AES-GCM)
-│       │   └── llm.py              # Claude client + structured-output helper
+│       │   ├── integrations.py     # service keys: portal (encrypted) first, then .env
+│       │   └── llm.py              # structured-output call for any provider (ai_providers.py lists them)
 │       ├── db/
 │       │   ├── session.py
 │       │   ├── models.py           # SQLAlchemy models
-│       │   └── repo.py             # data access used by agents/workers
+│       │   ├── repo.py             # data access used by agents/workers
+│       │   └── init_checkpoints.py # LangGraph checkpoint tables
+│       ├── compliance/rules.py     # pre-publish rules check (block / warn)
 │       ├── agents/
 │       │   ├── schemas.py          # ContentPlan, VideoScript, PublishPlan...
 │       │   ├── state.py            # LangGraph state
@@ -296,7 +350,9 @@ Social-Media-Automation/
 │       │   ├── visuals.py          # Pexels + generic text-to-video adapter
 │       │   ├── music.py            # licensed library picker
 │       │   ├── captions.py         # ASS subtitles from timings
-│       │   ├── composer.py         # FFmpeg 9:16 render
+│       │   ├── composer.py         # FFmpeg render: 9:16 reels, 16:9 long videos
+│       │   ├── images.py           # photo (4:5) and story (9:16) images
+│       │   ├── fonts.py            # Noto Sans / Noto Sans Devanagari
 │       │   └── storage.py          # S3 upload / presign
 │       ├── connectors/
 │       │   ├── base.py
@@ -308,21 +364,40 @@ Social-Media-Automation/
 │       │   ├── celery_app.py
 │       │   └── tasks.py            # render, publish, metrics sync
 │       └── api/
-│           ├── deps.py             # auth principal, RBAC, redis
+│           ├── deps.py             # Clerk JWT verification, workspace RBAC
 │           └── routes/
+│               ├── workspaces.py   # list / create my workspaces
+│               ├── webhooks.py     # Clerk user.deleted (Svix-signed)
 │               ├── accounts.py     # OAuth connect/callback
-│               ├── runs.py         # start run, approvals, decisions
+│               ├── briefs.py       # channel briefs: list, create, edit, delete (soft)
+│               ├── goals.py        # views goals + daily progress
+│               ├── settings.py     # Setup page: keys (encrypted), connection tests, checklist
+│               ├── music.py        # music library: Commons import, uploads
+│               ├── platforms.py    # per-platform funnel + performance
+│               ├── runs.py         # runs + pipeline status, approvals, decisions
 │               └── analytics.py    # Timescale daily views
 ├── frontend/
 │   ├── package.json
 │   └── src/
-│       ├── lib/api.ts              # typed API client
-│       ├── lib/session.ts          # plug in Auth.js / Clerk
-│       └── app/(dashboard)/
-│           ├── accounts/page.tsx   # OAuth connect buttons
-│           ├── approvals/page.tsx  # review queue (9:16 preview, approve/revise/reject)
-│           └── analytics/page.tsx
-└── assets/music/catalog.json       # licensed track metadata
+│       ├── middleware.ts           # Clerk: protect every route but sign-in/up
+│       ├── components/workspace-gate.tsx  # pick / create workspace
+│       ├── lib/api.ts              # typed API client (fresh token per request)
+│       ├── lib/session.ts          # Clerk token + workspace context hooks
+│       ├── lib/demo.ts             # sample data + simulated agents (`npm run demo`)
+│       ├── lib/formats.ts          # post format labels
+│       ├── components/nav.tsx
+│       └── app/
+│           ├── layout.tsx          # ClerkProvider + React Query
+│           ├── sign-in/, sign-up/  # Clerk hosted components
+│           └── (dashboard)/        # layout wraps pages in WorkspaceGate
+│               ├── setup/page.tsx      # checklist + service keys + connection tests
+│               ├── music/page.tsx      # background music library
+│               ├── runs/page.tsx       # agent pipeline per video, start a run
+│               ├── funnels/page.tsx    # Facebook / Instagram / YouTube funnels
+│               ├── briefs/page.tsx     # channel briefs: list, create, edit, delete
+│               ├── accounts/page.tsx   # connected accounts + OAuth connect
+│               ├── approvals/page.tsx  # review queue (9:16 preview, approve/revise/reject)
+│               └── analytics/page.tsx  # views goal tracker + views by platform
 ```
 
 ---

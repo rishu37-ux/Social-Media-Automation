@@ -11,6 +11,9 @@ dependencies = [
   "asyncpg>=0.30",
   "alembic>=1.14",
   "anthropic>=1.0",
+  "openai>=1.60",  # ChatGPT, Gemini, Groq, OpenRouter, DeepSeek, Mistral, Ollama (OpenAI-compatible APIs)
+  "edge-tts>=7.0",  # free voices
+  "piper-tts>=1.2",  # free offline voices
   "langgraph>=0.3",
   "langgraph-checkpoint-postgres>=2.0",
   "psycopg[binary,pool]>=3.2",
@@ -22,7 +25,17 @@ dependencies = [
   "google-api-python-client>=2.150",
   "google-auth-oauthlib>=1.2",
   "pillow>=11",
+  "pyjwt[crypto]>=2.10",
+  "svix>=1.40",
+  "python-multipart>=0.0.18",  # file uploads (Music page)
 ]
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]  # migrations/ and tests/ are not part of the package
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.8"]

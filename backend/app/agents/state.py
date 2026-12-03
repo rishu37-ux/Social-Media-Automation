@@ -7,6 +7,7 @@ from app.agents.schemas import (
     ContentPlan,
     PublishPlan,
     RenderedAsset,
+    StaticPost,
     VideoScript,
 )
 
@@ -18,11 +19,14 @@ class ItemState(TypedDict, total=False):
     content_item_id: str
     brief: ChannelBrief
     idea: ContentIdea
-    script: VideoScript
+    script: VideoScript | StaticPost
     asset: RenderedAsset
     review: Literal["approved", "rejected", "revise"]
     review_notes: str
-    revisions: int
+    revisions: int          # reviewer-requested revisions
+    auto_fix: bool          # the current revision was requested by the rules check, not a person
+    auto_fixes: int         # automatic rules-check revisions so far
+    compliance: dict        # latest rules-check report (compliance.Report.to_dict())
     publish_plan: PublishPlan
     results: Annotated[list[dict], operator.add]
 
@@ -34,5 +38,6 @@ class StrategyState(TypedDict, total=False):
     run_id: str
     brief: ChannelBrief
     analytics_summary: str
+    insights: dict | None  # the Analyst's learnings (best hours etc.), see automation/analyst.py
     recent_titles: list[str]
     plan: ContentPlan

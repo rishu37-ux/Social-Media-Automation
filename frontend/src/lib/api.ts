@@ -86,6 +86,8 @@ export interface Brief {
   formats: PostFormat[];
   account_ids: string[];
   auto_publish: boolean;
+  /** Audience timezone: posts are timed to its local peak hours. */
+  timezone?: string;
 }
 
 export interface BriefInput {
@@ -99,6 +101,23 @@ export interface BriefInput {
   formats: PostFormat[];
   account_ids: string[];
   auto_publish: boolean;
+  timezone?: string;
+}
+
+export interface Playbook {
+  timezone: string;
+  own_hours_local: number[];
+  own_posts_analyzed: number;
+  own_data_min_posts: number;
+  platforms: Record<Platform, {
+    matrix: number[][];
+    windows: { label: string; days: string; hours: string; weight: number; sources: string[] }[];
+    content: string[];
+  }>;
+  content: string[];
+  genres_india: [string, number][];
+  sources: Record<string, { title: string; url: string }>;
+  reviewed: string;
 }
 
 export interface SocialAccount {
@@ -356,6 +375,7 @@ const httpApi = (auth: ApiAuth) => ({
     request<AutopilotSettings>("/api/autopilot", auth, { method: "PUT", body: JSON.stringify(body) }),
   runAutopilotNow: () => request<{ ok: boolean }>("/api/autopilot/run-now", auth, { method: "POST" }),
   agentsOverview: () => request<AgentsOverview>("/api/agents/overview", auth),
+  playbook: (timezone: string) => request<Playbook>(`/api/playbook?timezone=${encodeURIComponent(timezone)}`, auth),
   shareTargets: () => request<ShareTarget[]>("/api/share-targets", auth),
   addShareTarget: (body: { name: string; url: string; kind: string; notes?: string }) =>
     request<ShareTarget>("/api/share-targets", auth, { method: "POST", body: JSON.stringify(body) }),

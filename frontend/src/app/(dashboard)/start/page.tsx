@@ -511,7 +511,7 @@ function QuickBrief({ lang, platform, account, onDone }: { lang: Lang; platform:
         niche: niche.trim(), audience: `People interested in ${niche.trim()}`,
         tone: language === "hi" ? toneHi : toneEn, language, videos_per_run: platform === "facebook" ? 12 : 6,
         style_guide: "", banned_topics: [], formats: FORMATS_FOR[platform], account_ids: account ? [account.id] : [],
-        auto_publish: false,
+        auto_publish: false, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata",
       });
     },
     onSuccess: () => {

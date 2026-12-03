@@ -15,7 +15,7 @@ const LANGUAGES = [
 
 const EMPTY: BriefInput = {
   niche: "", audience: "", tone: "", language: "en", videos_per_run: 12, style_guide: "",
-  banned_topics: [], formats: ["reel"], account_ids: [], auto_publish: false,
+  banned_topics: [], formats: ["reel"], account_ids: [], auto_publish: false, timezone: "Asia/Kolkata",
 };
 
 export default function BriefsPage() {
@@ -166,7 +166,7 @@ const toInput = (b: Brief): BriefInput => ({
   niche: b.niche, audience: b.audience ?? "", tone: b.tone ?? "", language: b.language,
   videos_per_run: b.videos_per_run, style_guide: b.style_guide ?? "", banned_topics: b.banned_topics,
   formats: b.formats?.length ? b.formats : ["reel"],
-  account_ids: b.account_ids, auto_publish: b.auto_publish,
+  account_ids: b.account_ids, auto_publish: b.auto_publish, timezone: b.timezone ?? "Asia/Kolkata",
 });
 
 function BriefForm({ editing, accounts, accountsLoading, onSaved, onCancel }: {
@@ -250,6 +250,13 @@ function BriefForm({ editing, accounts, accountsLoading, onSaved, onCancel }: {
       <Field id="brief-tone" label="Tone">
         <input id="brief-tone" value={form.tone} onChange={(e) => set("tone", e.target.value)} maxLength={200}
           placeholder="Calm and awed, no clickbait" className="input" required />
+      </Field>
+
+      <Field id="brief-tz" label="Audience timezone">
+        <select id="brief-tz" value={form.timezone ?? "Asia/Kolkata"} onChange={(e) => set("timezone", e.target.value)} className="input">
+          {timezones(form.timezone).map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
+        </select>
+        <span className="text-xs text-neutral-500">Posts go out at this audience&apos;s peak hours. <a href="/timing" className="underline">See best times</a></span>
       </Field>
 
       <div className="grid grid-cols-2 gap-3">
@@ -364,3 +371,18 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
     </div>
   );
 }
+
+const COMMON_TIMEZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Karachi", "Asia/Dhaka", "Asia/Kathmandu", "Asia/Singapore",
+  "Europe/London", "Europe/Berlin", "America/New_York", "America/Chicago", "America/Los_Angeles", "Australia/Sydney", "UTC"];
+
+/** Common audience timezones, plus this browser's and the brief's current one. */
+function timezones(current?: string): string[] {
+  let local = "UTC";
+  try {
+    local = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    /* keep UTC */
+  }
+  return [...new Set([current, local, ...COMMON_TIMEZONES].filter(Boolean) as string[])];
+}
+

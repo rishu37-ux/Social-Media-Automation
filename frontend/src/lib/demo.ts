@@ -25,6 +25,7 @@ import type {
   SettingsGroup,
   AIProviderInfo,
   AgentFeedItem,
+  Playbook,
   AutopilotSettings,
   ShareTarget,
   StarterStatus,
@@ -33,6 +34,7 @@ import type {
   StudioApi,
 } from "./api";
 import { FACEBOOK_ONLY_FORMATS } from "./api";
+import playbookDemo from "./playbook-demo.json"; // backend agents/playbook.payload("Asia/Kolkata"), for the preview
 import type { Workspace } from "./session";
 
 export const DEMO_WORKSPACE: Workspace = { id: "demo-ws", name: "Cosmos Shorts (demo)", role: "owner" };
@@ -215,7 +217,7 @@ const getBriefs = (): Brief[] =>
     videos_per_run: 12, banned_topics: ["astrology", "UFO conspiracies"], account_ids: ["a1", "a2", "a3"],
     formats: ["reel", "video", "photo", "text", "story"],
     style_guide: "Open on the fact itself. Metric units, with imperial in brackets.",
-    auto_publish: false,
+    auto_publish: false, timezone: "Asia/Kolkata",
   }]);
 
 /** Mirrors the API's checks in app/api/routes/briefs.py. */
@@ -233,6 +235,7 @@ function toBrief(id: string, input: BriefInput): Brief {
     language: input.language, platforms: [...platforms].sort(), videos_per_run: input.videos_per_run,
     banned_topics: input.banned_topics, style_guide: input.style_guide.trim(),
     account_ids: accounts.map((a) => a.id), auto_publish: input.auto_publish, formats: input.formats,
+    timezone: input.timezone ?? "Asia/Kolkata",
   };
 }
 
@@ -748,6 +751,7 @@ export const demoApi: StudioApi = {
     getAutopilot().last_tick_at = new Date().toISOString();
     return wait({ ok: true });
   },
+  playbook: () => wait(playbookDemo as unknown as Playbook),
   agentsOverview: async () => {
     const now = Date.now();
     const runs = await demoApi.runs();

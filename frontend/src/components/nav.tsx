@@ -12,6 +12,7 @@ export const NAV_GROUPS: { hi: string; en: string; links: NavLink[] }[] = [
   { hi: "देखें", en: "Insights", links: [
     { href: "/overview", icon: "home", hi: "डैशबोर्ड", en: "Dashboard", desc: ["सब कुछ एक नज़र में", "Everything at a glance"] },
     { href: "/analytics", icon: "chart", hi: "Analytics और लक्ष्य", en: "Analytics & goals", desc: ["रोज़ के views और goal", "Daily views and goals"] },
+    { href: "/timing", icon: "clock", hi: "सबसे अच्छा समय", en: "Best times & trends", desc: ["कब और क्या post करें", "When to post and what works"] },
     { href: "/funnels", icon: "funnel", hi: "फ़नल", en: "Funnels", desc: ["हर प्लेटफ़ॉर्म का फ़नल", "Each platform's funnel"] },
   ] },
   { hi: "बनाएँ", en: "Create", links: [

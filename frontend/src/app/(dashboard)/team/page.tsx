@@ -56,7 +56,7 @@ function Members() {
   return (
     <section className="card p-5" aria-labelledby="members">
       <h2 id="members" className="font-semibold text-ink">People</h2>
-      <ul className="mt-3 divide-y divide-[#eeeae2]">
+      <ul className="mt-3 divide-y divide-[#efe7dc]">
         {members.data?.map((m) => (
           <li key={m.id} className="flex items-center gap-3 py-2.5">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ink font-display text-sm font-semibold uppercase text-gold-400">{m.email[0]}</span>
@@ -68,7 +68,7 @@ function Members() {
         ))}
       </ul>
       {canInvite && (
-        <form className="mt-5 grid gap-3 border-t border-[#eeeae2] pt-5 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
+        <form className="mt-5 grid gap-3 border-t border-[#efe7dc] pt-5 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
           <h3 className="text-sm font-semibold text-ink sm:col-span-2">Add a person to “{session.workspace.name}”</h3>
           <label className="flex flex-col gap-1.5 text-sm font-medium">Email
             <input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />

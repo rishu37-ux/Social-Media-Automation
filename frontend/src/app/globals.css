@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 input[type="checkbox"], input[type="radio"] {
-  accent-color: #0e1a2b;
+  accent-color: #861424;
 }
 
 body {
@@ -17,7 +17,7 @@ body {
       placeholder:text-neutral-400 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-100;
   }
   .card {
-    @apply rounded-2xl border border-[#e7e3da] bg-white shadow-card;
+    @apply rounded-2xl border border-[#ebe2d6] bg-white shadow-card;
   }
   .title {
     @apply font-display text-[28px] font-semibold leading-tight tracking-tight text-ink sm:text-[32px];

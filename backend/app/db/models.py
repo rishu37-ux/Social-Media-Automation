@@ -211,3 +211,70 @@ class PostMetric(Base):
     time: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
     publish_job_id: Mapped[uuid.UUID] = _fk("publish_jobs.id", primary_key=True)
     metrics: Mapped[dict]  # views, likes, comments, shares, watch_time...
+
+
+# ---------- Automation: Autopilot, Analyst and Distributor agents ----------
+
+class AutopilotSettings(Base):
+    """Per-workspace switches for the agents that run the studio on their own (app/automation/)."""
+    __tablename__ = "autopilot_settings"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Keep at least this many posts in the pipeline (being made, waiting for review or scheduled)
+    min_queue: Mapped[int] = mapped_column(Integer, default=6, server_default="6")
+    retry_failed: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Share strong posts to the workspace's other connected Facebook Pages
+    cross_post: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # What the Analyst learned: {"best_hours_utc": [..], "top_formats": [..], "updated_at": ...}
+    insights: Mapped[dict | None]
+    last_tick_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class AgentEvent(Base):
+    """What the workspace-level agents decided and did (the per-post log is PostEvent)."""
+    __tablename__ = "agent_events"
+    __table_args__ = (Index("ix_agent_events_ws_time", "workspace_id", "created_at"),)
+    id: Mapped[uuid.UUID] = _id()
+    workspace_id: Mapped[uuid.UUID] = _fk("workspaces.id")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    agent: Mapped[str] = mapped_column(String(20))  # autopilot | analyst | distributor
+    kind: Mapped[str] = mapped_column(String(40))
+    message: Mapped[str] = mapped_column(Text)
+    data: Mapped[dict | None]
+
+
+class ShareTarget(Base):
+    """A Facebook group (or other place) where the team shares posts by hand with the Share kit."""
+    __tablename__ = "share_targets"
+    id: Mapped[uuid.UUID] = _id()
+    workspace_id: Mapped[uuid.UUID] = _fk("workspaces.id", index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    url: Mapped[str] = mapped_column(String(500))
+    kind: Mapped[str] = mapped_column(String(10), default="group", server_default="group")  # group | page | other
+    notes: Mapped[str | None] = mapped_column(Text)  # group rules, audience, etc. (given to the writer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ShareDraft(Base):
+    __tablename__ = "share_drafts"
+    __table_args__ = (UniqueConstraint("publish_job_id", "target_id"),)
+    id: Mapped[uuid.UUID] = _id()
+    publish_job_id: Mapped[uuid.UUID] = _fk("publish_jobs.id")
+    target_id: Mapped[uuid.UUID] = _fk("share_targets.id")
+    text: Mapped[str] = mapped_column(Text)
+    shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    shared_by: Mapped[uuid.UUID | None] = _fk("users.id", ondelete="SET NULL")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CrossPost(Base):
+    """A post the Distributor shared to another of the workspace's own Facebook Pages."""
+    __tablename__ = "cross_posts"
+    __table_args__ = (UniqueConstraint("publish_job_id", "social_account_id"),)
+    id: Mapped[uuid.UUID] = _id()
+    publish_job_id: Mapped[uuid.UUID] = _fk("publish_jobs.id")
+    social_account_id: Mapped[uuid.UUID] = _fk("social_accounts.id")
+    remote_post_id: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+

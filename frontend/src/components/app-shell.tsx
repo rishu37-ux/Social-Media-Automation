@@ -39,7 +39,7 @@ export function AppShell({ children, userSlot }: { children: React.ReactNode; us
   return (
     <div className="min-h-screen lg:pl-64">
       <aside id="sidebar"
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-ink bg-[radial-gradient(120%_60%_at_0%_0%,#1c2d47_0%,transparent_60%)] px-3 py-5 text-white transition-transform duration-200 lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-ink bg-[radial-gradient(120%_55%_at_0%_0%,#6b1424_0%,transparent_62%),radial-gradient(90%_40%_at_100%_100%,rgba(191,149,80,0.16)_0%,transparent_60%)] px-3 py-5 text-white transition-transform duration-200 lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="flex items-center justify-between px-3 pb-7">
           <Brand />
           <button type="button" className="rounded-md p-1 text-white/70 hover:bg-white/10 lg:hidden" onClick={() => setOpen(false)}
@@ -59,7 +59,7 @@ export function AppShell({ children, userSlot }: { children: React.ReactNode; us
       </aside>
       {open && <div className="fixed inset-0 z-40 bg-ink/50 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} aria-hidden />}
 
-      <header className="sticky top-0 z-30 border-b border-[#e7e3da] bg-paper/85 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-[#ebe2d6] bg-paper/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <button type="button" className="-ml-1 rounded-md p-1.5 text-neutral-700 hover:bg-black/5 lg:hidden"
             onClick={() => setOpen(true)} aria-label={t(lang, "menu खोलें", "Open menu")} aria-expanded={open} aria-controls="sidebar">

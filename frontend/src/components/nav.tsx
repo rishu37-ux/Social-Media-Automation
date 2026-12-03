@@ -19,6 +19,10 @@ export const NAV_GROUPS: { hi: string; en: string; links: NavLink[] }[] = [
     { href: "/approvals", icon: "check", hi: "मंज़ूरी", en: "Approvals", desc: ["पोस्ट approve करें", "Approve posts"] },
     { href: "/briefs", icon: "doc", hi: "Briefs", en: "Briefs", desc: ["पेज किस बारे में है", "What each page is about"] },
   ] },
+  { hi: "ऑटोमेशन", en: "Automation", links: [
+    { href: "/agents", icon: "bot", hi: "एजेंट और workflow", en: "Agents & workflow", desc: ["कौन सा एजेंट क्या कर रहा है", "Who does what, live"] },
+    { href: "/share", icon: "share", hi: "Share kit", en: "Share kit", desc: ["Groups में share करने के लिए तैयार", "Ready-to-share for groups"] },
+  ] },
   { hi: "सेटअप", en: "Setup", links: [
     { href: "/start", icon: "rocket", hi: "शुरू करें", en: "Get started", desc: ["आसान, कदम-दर-कदम", "Step-by-step guide"] },
     { href: "/ai", icon: "spark", hi: "AI, आवाज़ और वीडियो", en: "AI, voice & video", desc: ["कोई भी AI model, मुफ़्त आवाज़ें", "Any AI model, free voices"] },

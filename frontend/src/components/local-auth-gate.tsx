@@ -46,7 +46,7 @@ function SignInScreen() {
   return (
     <div className="grid min-h-screen bg-paper lg:grid-cols-[1.05fr_1fr]">
       <section className="relative hidden overflow-hidden bg-ink px-14 py-12 text-white lg:flex lg:flex-col">
-        <div aria-hidden className="absolute inset-0 bg-[radial-gradient(80%_60%_at_10%_0%,#1f3352_0%,transparent_60%),radial-gradient(60%_50%_at_100%_100%,rgba(184,147,90,0.18)_0%,transparent_60%)]" />
+        <div aria-hidden className="absolute inset-0 bg-[radial-gradient(80%_60%_at_10%_0%,#7a1628_0%,transparent_60%),radial-gradient(60%_50%_at_100%_100%,rgba(191,149,80,0.22)_0%,transparent_60%)]" />
         <div className="relative flex items-center gap-3">
           <Monogram />
           <span className="font-display text-lg font-semibold">Social Studio</span>

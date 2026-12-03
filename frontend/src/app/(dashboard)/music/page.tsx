@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, MOODS, type Mood, type MusicTrack } from "@/lib/api";
 import { useStudioSession } from "@/lib/session";
 
@@ -23,6 +23,8 @@ export default function MusicPage() {
           Instagram and YouTube. Without any tracks, videos use the voiceover alone.
         </p>
       </div>
+
+      {isAdmin && <StarterPack />}
 
       <section className="flex flex-col gap-2" aria-label="Library">
         <h2 className="font-medium">Library {tracks.data ? `(${tracks.data.length})` : ""}</h2>
@@ -217,3 +219,48 @@ function Text({ id, label, value, onChange, placeholder }: {
     </div>
   );
 }
+
+/** One click: free, licence-checked tracks for every mood from Wikimedia Commons (runs on the server). */
+function StarterPack() {
+  const session = useStudioSession();
+  const client = api(session);
+  const qc = useQueryClient();
+  const status = useQuery({
+    queryKey: ["music-starter"],
+    queryFn: client.musicStarterStatus,
+    refetchInterval: (q) => (["queued", "running"].includes(q.state.data?.state ?? "") ? 3000 : false),
+  });
+  const start = useMutation({
+    mutationFn: () => client.musicStarterPack(2),
+    onSuccess: (s) => qc.setQueryData(["music-starter"], s),
+  });
+  const s = status.data;
+  const busy = s?.state === "queued" || s?.state === "running";
+  const state = s?.state;
+  useEffect(() => {
+    if (state === "done") qc.invalidateQueries({ queryKey: ["music"] });
+  }, [state, qc]);
+  return (
+    <section className="card flex flex-col gap-3 p-5 sm:flex-row sm:items-center" aria-labelledby="starter">
+      <div className="flex-1">
+        <h2 id="starter" className="font-semibold text-ink">Add free music automatically</h2>
+        <p className="text-sm text-neutral-600">
+          Finds 2 tracks for every mood on Wikimedia Commons and adds only those that are public domain, CC0 or CC BY
+          (the credit is added to captions automatically). Share-alike, non-commercial and no-derivatives tracks are skipped.
+        </p>
+        {s && s.state !== "idle" && (
+          <p role="status" className={`mt-2 text-sm ${s.state === "failed" ? "text-red-700" : "text-ink"}`}>
+            {s.state === "queued" && "Starting…"}
+            {s.state === "running" && `Searching and checking licences (${s.mood ?? "…"})… ${s.added ?? 0} added so far. This can take several minutes.`}
+            {s.state === "done" && `✓ Added ${s.added} tracks${s.skipped ? `; skipped ${s.skipped} that didn't pass` : ""}.`}
+            {s.state === "failed" && `✕ ${s.error ?? "It didn't work"}. Try again later.`}
+          </p>
+        )}
+      </div>
+      <button type="button" className="btn-primary shrink-0" disabled={busy || start.isPending} onClick={() => start.mutate()}>
+        {busy ? "Adding…" : "Add free tracks"}
+      </button>
+    </section>
+  );
+}
+

@@ -21,6 +21,7 @@ import html
 import re
 import subprocess
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -55,15 +56,26 @@ def classify_licence(short_name: str) -> str:
     raise LicenceRejected(f"{name}: not a licence we accept (need public domain, CC0 or CC BY)")
 
 
-def _plain(value: str | None) -> str:
-    return html.unescape(re.sub(r"<[^>]+>", "", value or "")).strip()
+def _plain(value) -> str:
+    # Most metadata values are HTML strings; a few (e.g. dates, sizes) arrive as numbers
+    return html.unescape(re.sub(r"<[^>]+>", "", "" if value is None else str(value))).strip()
+
+
+def _polite_get(client: httpx.Client, url: str, **kw) -> httpx.Response:
+    """GET that waits and retries when Wikimedia answers 429 (Retry-After), as its API rules ask."""
+    for attempt in range(4):
+        r = client.get(url, headers=HEADERS, **kw)
+        if r.status_code != 429 or attempt == 3:
+            return r
+        time.sleep(min(int(r.headers.get("retry-after", "20") or 20), 120))
+    return r
 
 
 def fetch_metadata(title: str, client: httpx.Client) -> dict:
-    r = client.get(API, params={
+    r = _polite_get(client, API, params={
         "action": "query", "titles": title, "prop": "imageinfo", "iiprop": "url|mime|extmetadata",
         "format": "json", "formatversion": "2",
-    }, headers=HEADERS, timeout=30)
+    }, timeout=30)
     r.raise_for_status()
     page = r.json()["query"]["pages"][0]
     if page.get("missing") or not page.get("imageinfo"):
@@ -97,11 +109,9 @@ def commons_track(title: str, mood: str, client: httpx.Client, workdir: Path) ->
     meta = fetch_metadata(title, client)
     kind = classify_licence(meta.get("LicenseShortName", ""))  # reject before downloading anything
     raw = workdir / "source"
-    with client.stream("GET", meta["url"], headers=HEADERS, timeout=120) as r:
-        r.raise_for_status()
-        with open(raw, "wb") as f:
-            for chunk in r.iter_bytes():
-                f.write(chunk)
+    r = _polite_get(client, meta["url"], timeout=180)
+    r.raise_for_status()
+    raw.write_bytes(r.content)
     mp3 = workdir / "track.mp3"
     duration = to_mp3(raw, mp3)
 

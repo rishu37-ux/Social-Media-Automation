@@ -6,7 +6,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.api.deps import AuthUser, current_user, require_admin
@@ -48,6 +48,35 @@ async def add_from_commons(body: CommonsIn, user: AuthUser = Depends(require_adm
         except httpx.HTTPError as exc:
             raise HTTPException(502, "Couldn't reach Wikimedia Commons") from exc
         return await ms.save_track(fields, mp3, user.user_id)
+
+
+class StarterIn(BaseModel):
+    per_mood: int = Field(default=2, ge=1, le=5)
+
+
+@router.post("/starter-pack", status_code=202)
+async def starter_pack(body: StarterIn, user: AuthUser = Depends(require_admin)):
+    """Free tracks for every mood from Wikimedia Commons, licence-checked; runs in the background."""
+    import json
+
+    from app.api.deps import redis
+    from app.pipeline.music_starter import STATUS_KEY
+    from app.workers.tasks import music_starter_pack
+
+    await redis.set(STATUS_KEY, json.dumps({"state": "queued", "added": 0}), ex=3600)
+    music_starter_pack.delay(body.per_mood, str(user.user_id))
+    return {"state": "queued"}
+
+
+@router.get("/starter-pack")
+async def starter_pack_status(_: AuthUser = Depends(require_admin)):
+    import json
+
+    from app.api.deps import redis
+    from app.pipeline.music_starter import STATUS_KEY
+
+    raw = await redis.get(STATUS_KEY)
+    return json.loads(raw) if raw else {"state": "idle"}
 
 
 @router.post("/upload", status_code=201)

@@ -24,6 +24,10 @@ import type {
   RunItem,
   SettingsGroup,
   AIProviderInfo,
+  AgentFeedItem,
+  AutopilotSettings,
+  ShareTarget,
+  StarterStatus,
   SetupStatus,
   SocialAccount,
   StudioApi,
@@ -501,6 +505,39 @@ function dailyViews(): DailyViews[] {
   return out;
 }
 
+// ---- Automation agents (mirror backend/app/automation/) ----
+
+let autopilotState: AutopilotSettings | null = null;
+const getAutopilot = (): AutopilotSettings => (autopilotState ??= {
+  enabled: true, min_queue: 6, retry_failed: true, cross_post: true, last_tick_at: new Date(Date.now() - 9 * 60_000).toISOString(),
+  insights: { posts_analyzed: 41, best_hours_utc: [13, 15, 3], updated_at: new Date(Date.now() - 2 * 3600_000).toISOString(),
+    top_formats: [{ format: "reel", avg_views: 18400, posts: 29 }, { format: "photo", avg_views: 6100, posts: 7 },
+      { format: "text", avg_views: 2300, posts: 5 }] },
+});
+let targets: ShareTarget[] | null = null;
+const getTargets = (): ShareTarget[] => (targets ??= [
+  { id: "t-1", name: "Astronomy Lovers India", url: "https://www.facebook.com/groups/example-astronomy", kind: "group", notes: "Links only on weekends" },
+  { id: "t-2", name: "Space Science Hindi", url: "https://www.facebook.com/groups/example-space-hindi", kind: "group", notes: null },
+]);
+const drafts = new Map<string, { id: string; target_id: string; text: string; shared_at: string | null }[]>();
+let starter: StarterStatus = { state: "idle" };
+
+function agentFeed(now: number): AgentFeedItem[] {
+  const m = (min: number) => new Date(now - min * 60_000).toISOString();
+  const auto: AgentFeedItem[] = [
+    { at: m(9), agent: "autopilot", kind: "started_run", message: "Started a run for “Space facts”: 3 posts in the pipeline, target 9 (raised: the views goal is behind)." },
+    { at: m(38), agent: "distributor", kind: "cross_posted", message: "Shared “Saturn's rings are disappearing” (20,700 views) to your Page Cosmos Hindi." },
+    { at: m(40), agent: "analyst", kind: "top_post", message: "Top post this week on youtube: “Saturn's rings are disappearing” with 25,300 views." },
+    { at: m(41), agent: "analyst", kind: "insights", message: "Best posting hours so far (UTC): 13:00, 15:00, 03:00. Schedule posts at these hours where possible." },
+    { at: m(70), agent: "autopilot", kind: "retried", message: "Retrying a failed instagram post in 10 minutes." },
+  ];
+  const posts: AgentFeedItem[] = [];
+  for (const r of getRuns()) for (const i of r.items)
+    for (const e of i.log ?? []) if (e.at <= now)
+      posts.push({ at: new Date(e.at).toISOString(), agent: e.actor, kind: e.kind, message: e.kind.replace(/_/g, " "), post: i.title, item_id: i.id });
+  return [...auto, ...posts].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
+}
+
 export const demoApi: StudioApi = {
   myWorkspaces: () => wait([DEMO_WORKSPACE]),
   createWorkspace: () => wait(DEMO_WORKSPACE),
@@ -702,6 +739,86 @@ export const demoApi: StudioApi = {
   teamMembers: () => wait([{ id: "demo-user", email: "you@example.com", is_admin: true, created_at: new Date().toISOString() }]),
   addTeamMember: (body: { email: string }) => wait({ id: nextId("user"), email: body.email }),
   changePassword: () => wait({ ok: true }),
+  autopilot: () => wait({ ...getAutopilot() }),
+  updateAutopilot: (body) => {
+    autopilotState = { ...getAutopilot(), ...body };
+    return wait({ ...getAutopilot() });
+  },
+  runAutopilotNow: () => {
+    getAutopilot().last_tick_at = new Date().toISOString();
+    return wait({ ok: true });
+  },
+  agentsOverview: async () => {
+    const now = Date.now();
+    const runs = await demoApi.runs();
+    const count = (st: string) => runs.flatMap((r) => r.items).filter((i) => i.status === st).length;
+    const jobs = runs.flatMap((r) => r.items.flatMap((i) => i.publish));
+    const ap = getAutopilot();
+    return {
+      agents: {
+        autopilot: { enabled: ap.enabled, last_run_at: ap.last_tick_at },
+        strategist: { planning: runs.filter((r) => r.status === "planning").length },
+        creator: { writing: count("drafting") },
+        rules: { flagged: runs.flatMap((r) => r.items).filter((i) => i.status === "awaiting_approval" && i.compliance && !i.compliance.ok).length },
+        renderer: { rendering: count("rendering") },
+        reviewer: { waiting: count("awaiting_approval") },
+        publisher: { queued: jobs.filter((j) => j.status === "queued" || j.status === "pending").length,
+          scheduled: jobs.filter((j) => j.status === "scheduled").length + 4, failed: jobs.filter((j) => j.status === "error").length },
+        platforms: { published_7d: { facebook: 14, instagram: 9, youtube: 9 } },
+        analyst: { insights: ap.insights },
+        distributor: { cross_posts_7d: 3, share_drafts_open: [...drafts.values()].flat().filter((d) => !d.shared_at).length,
+          shared: [...drafts.values()].flat().filter((d) => d.shared_at).length + 5, cross_post_on: ap.cross_post },
+      },
+      feed: agentFeed(now),
+    };
+  },
+  shareTargets: () => wait([...getTargets()]),
+  addShareTarget: (body) => {
+    const t: ShareTarget = { id: nextId("target"), name: body.name, url: body.url, kind: body.kind as ShareTarget["kind"], notes: body.notes || null };
+    getTargets().push(t);
+    return wait(t);
+  },
+  deleteShareTarget: (id: string) => {
+    targets = getTargets().filter((t) => t.id !== id);
+    return wait(undefined);
+  },
+  shareKit: async () => {
+    const posts = (await demoApi.platform("facebook")).top_posts.slice(0, 4);
+    const yt = (await demoApi.platform("youtube")).top_posts.slice(0, 2);
+    return [...posts.map((p) => ({ ...p, platform: "facebook" as Platform })), ...yt.map((p) => ({ ...p, platform: "youtube" as Platform }))]
+      .map((p, i) => ({ job_id: `job-${p.platform}-${p.id}`, platform: p.platform, permalink: p.permalink ?? "https://www.facebook.com/",
+        format: p.format, title: p.title, published_at: new Date(Date.now() - (i + 1) * 20 * 3600_000).toISOString(),
+        drafts: drafts.get(`job-${p.platform}-${p.id}`) ?? [] }));
+  },
+  writeShareDrafts: (jobId: string) => {
+    const have = drafts.get(jobId) ?? [];
+    const todo = getTargets().filter((t) => !have.some((d) => d.target_id === t.id));
+    const lines = ["A short, surprising fact for anyone who loves the night sky — worth a minute.",
+      "इस group के सदस्यों ने पिछले हफ़्ते यही पूछा था; यह छोटा वीडियो जवाब देता है।"];
+    drafts.set(jobId, [...have, ...todo.map((t, i) => ({ id: nextId("draft"), target_id: t.id, text: lines[i % 2], shared_at: null }))]);
+    return wait({ written: todo.length });
+  },
+  editShareDraft: (id: string, text: string) => {
+    for (const list of drafts.values()) for (const d of list) if (d.id === id) d.text = text;
+    return wait({ ok: true });
+  },
+  markShared: (id: string) => {
+    for (const list of drafts.values()) for (const d of list) if (d.id === id) d.shared_at = new Date().toISOString();
+    return wait({ ok: true });
+  },
+  musicStarterPack: () => {
+    starter = { state: "running", mood: "calm", added: 0 };
+    setTimeout(() => {
+      for (const [title, mood] of [["Evening Fall (Piano)", "calm"], ["Happy Alley", "uplifting"], ["Epic Trailer", "dramatic"],
+        ["Immersed", "mysterious"], ["Casa Bossa Nova", "lofi"], ["Happy Bee", "energetic"]] as [string, Mood][])
+        getTracks().push({ id: nextId("track"), title, artist: "Kevin MacLeod", mood, duration_s: 150, source: "Wikimedia Commons",
+          source_page: "https://commons.wikimedia.org/", license: "CC BY 3.0 (https://creativecommons.org/licenses/by/3.0)",
+          attribution: `Music: "${title}" by Kevin MacLeod, CC BY 3.0` });
+      starter = { state: "done", added: 6, skipped: 3 };
+    }, 2500);
+    return wait({ ...starter });
+  },
+  musicStarterStatus: () => wait({ ...starter }),
   aiProviders: () => wait(DEMO_AI_PROVIDERS),
   aiModels: (provider: string) => {
     const p = DEMO_AI_PROVIDERS.find((x) => x.id === provider);

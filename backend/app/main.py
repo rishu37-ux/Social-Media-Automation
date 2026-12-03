@@ -5,6 +5,7 @@ from app.api.routes import (
     accounts,
     analytics,
     auth,
+    automation,
     briefs,
     goals,
     media,
@@ -28,6 +29,7 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "X-Workspace-Id"],
     )
     app.include_router(auth.router)
+    app.include_router(automation.router)
     app.include_router(media.router)
     app.include_router(accounts.router)
     app.include_router(runs.router)

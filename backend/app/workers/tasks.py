@@ -4,6 +4,7 @@ Each item graph's thread_id is the ContentItem id, so a run can be resumed
 from any worker after an approval or a crash.
 """
 import asyncio
+import logging
 import uuid
 from datetime import UTC, datetime
 
@@ -19,6 +20,8 @@ from app.db import repo
 from app.db.models import AgentRun, ChannelBriefRow, ContentItem, PostMetric, PublishJob, SocialAccount
 from app.db.session import SessionLocal
 from app.workers.celery_app import celery
+
+log = logging.getLogger(__name__)
 
 
 async def _with_graph(builder, fn):
@@ -47,7 +50,9 @@ async def _start_run(run_id: str):
     state = {
         "run_id": run_id,
         "brief": brief,
-        "analytics_summary": await repo.recent_performance_summary(str(run.brief_id)),
+        "analytics_summary": "\n".join(x for x in (
+            await repo.recent_performance_summary(str(run.brief_id)),
+            await _analyst_notes(brief_row.workspace_id)) if x),
         "recent_titles": list(recent),
     }
     result = await _with_graph(build_strategy_graph, lambda g: g.ainvoke(
@@ -202,3 +207,78 @@ def sync_metrics():
                     db.add(PostMetric(time=now, publish_job_id=job.id, metrics=metrics))
                     await db.commit()
     asyncio.run(_go())
+
+
+# ---------- Automation agents ----------
+
+async def _analyst_notes(workspace_id) -> str:
+    from app.automation.analyst import summary_text
+    from app.db.models import AutopilotSettings
+
+    async with SessionLocal() as db:
+        st = await db.get(AutopilotSettings, workspace_id)
+    return summary_text(st.insights if st else None)
+
+
+@celery.task
+def autopilot_all():
+    """Every 30 minutes: an Autopilot pass for each workspace that turned it on."""
+    from app.automation import autopilot
+
+    async def _go():
+        for ws in await autopilot.enabled_workspaces():
+            try:
+                await autopilot.tick(ws)
+            except Exception:
+                log.exception("autopilot failed for workspace %s", ws)
+    asyncio.run(_go())
+
+
+@celery.task
+def grow_all():
+    """Every 6 hours: the Analyst learns from metrics, then the Distributor shares strong posts."""
+    from app.automation import analyst, autopilot, distributor
+
+    async def _go():
+        for ws in await autopilot.enabled_workspaces():
+            try:
+                await analyst.analyze(ws)
+                await distributor.cross_post(ws)
+            except Exception:
+                log.exception("analyst/distributor failed for workspace %s", ws)
+    asyncio.run(_go())
+
+
+@celery.task
+def automation_now(workspace_id: str):
+    """"Run now" on the Agents page: one pass of every agent for this workspace."""
+    from app.automation import analyst, autopilot, distributor
+
+    async def _go():
+        ws = uuid.UUID(workspace_id)
+        await autopilot.tick(ws)
+        await analyst.analyze(ws)
+        await distributor.cross_post(ws)
+    asyncio.run(_go())
+
+
+@celery.task
+def music_starter_pack(per_mood: int = 2, user_id: str | None = None):
+    """Adds free, licence-checked tracks from Wikimedia Commons (Music page button)."""
+    import redis as sync_redis
+
+    from app.core.config import get_settings
+    from app.pipeline import music_starter
+
+    r = sync_redis.Redis.from_url(get_settings().redis_url)
+
+    def status(value: dict):
+        r.set(music_starter.STATUS_KEY, music_starter.encode_status(value), ex=3600)
+    try:
+        result = asyncio.run(music_starter.add_starter_pack(per_mood, uuid.UUID(user_id) if user_id else None, status))
+        status({"state": "done", "added": len(result["added"]), "tracks": result["added"],
+                "skipped": len(result["skipped"])})
+    except Exception as exc:
+        status({"state": "failed", "error": str(exc)[:300]})
+        raise
+

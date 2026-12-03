@@ -299,10 +299,75 @@ export const authApi = {
   login: (email: string, password: string) => open<LocalSession>("/api/auth/login", { email, password }),
 };
 
+export interface AutopilotSettings {
+  enabled: boolean;
+  min_queue: number;
+  retry_failed: boolean;
+  cross_post: boolean;
+  insights: { posts_analyzed: number; best_hours_utc: number[]; top_formats: { format: string; avg_views: number; posts: number }[]; updated_at: string } | null;
+  last_tick_at: string | null;
+}
+
+export interface AgentFeedItem {
+  at: string;
+  agent: string;
+  kind: string;
+  message: string;
+  item_id?: string | null;
+  post?: string | null;
+}
+
+export interface AgentsOverview {
+  agents: {
+    autopilot: { enabled: boolean; last_run_at: string | null };
+    strategist: { planning: number };
+    creator: { writing: number };
+    rules: { flagged: number };
+    renderer: { rendering: number };
+    reviewer: { waiting: number };
+    publisher: { queued: number; scheduled: number; failed: number };
+    platforms: { published_7d: Partial<Record<Platform, number>> };
+    analyst: { insights: AutopilotSettings["insights"] };
+    distributor: { cross_posts_7d: number; share_drafts_open: number; shared: number; cross_post_on: boolean };
+  };
+  feed: AgentFeedItem[];
+}
+
+export interface ShareTarget { id: string; name: string; url: string; kind: "group" | "page" | "other"; notes: string | null }
+
+export interface ShareKitPost {
+  job_id: string;
+  platform: Platform;
+  permalink: string;
+  format: PostFormat;
+  title: string;
+  published_at: string | null;
+  drafts: { id: string; target_id: string; text: string; shared_at: string | null }[];
+}
+
+export type StarterStatus = { state: "idle" | "queued" | "running" | "done" | "failed"; mood?: string; added?: number; skipped?: number; error?: string };
+
 export interface TeamMember { id: string; email: string; is_admin: boolean; created_at: string }
 
 const httpApi = (auth: ApiAuth) => ({
   teamMembers: () => request<TeamMember[]>("/api/auth/users", auth),
+  autopilot: () => request<AutopilotSettings>("/api/autopilot", auth),
+  updateAutopilot: (body: Partial<Pick<AutopilotSettings, "enabled" | "min_queue" | "retry_failed" | "cross_post">>) =>
+    request<AutopilotSettings>("/api/autopilot", auth, { method: "PUT", body: JSON.stringify(body) }),
+  runAutopilotNow: () => request<{ ok: boolean }>("/api/autopilot/run-now", auth, { method: "POST" }),
+  agentsOverview: () => request<AgentsOverview>("/api/agents/overview", auth),
+  shareTargets: () => request<ShareTarget[]>("/api/share-targets", auth),
+  addShareTarget: (body: { name: string; url: string; kind: string; notes?: string }) =>
+    request<ShareTarget>("/api/share-targets", auth, { method: "POST", body: JSON.stringify(body) }),
+  deleteShareTarget: (id: string) => request<void>(`/api/share-targets/${id}`, auth, { method: "DELETE" }),
+  shareKit: () => request<ShareKitPost[]>("/api/share-kit", auth),
+  writeShareDrafts: (jobId: string) => request<{ written: number }>(`/api/share-kit/${jobId}/drafts`, auth, { method: "POST" }),
+  editShareDraft: (id: string, text: string) =>
+    request<{ ok: boolean }>(`/api/share-kit/drafts/${id}`, auth, { method: "PUT", body: JSON.stringify({ text }) }),
+  markShared: (id: string) => request<{ ok: boolean }>(`/api/share-kit/drafts/${id}/shared`, auth, { method: "POST" }),
+  musicStarterPack: (per_mood = 2) =>
+    request<StarterStatus>("/api/music/starter-pack", auth, { method: "POST", body: JSON.stringify({ per_mood }) }),
+  musicStarterStatus: () => request<StarterStatus>("/api/music/starter-pack", auth),
   addTeamMember: (body: { email: string; password: string; workspace_id?: string; role: string }) =>
     request<{ id: string; email: string }>("/api/auth/users", auth, { method: "POST", body: JSON.stringify(body) }),
   changePassword: (current_password: string, new_password: string) =>

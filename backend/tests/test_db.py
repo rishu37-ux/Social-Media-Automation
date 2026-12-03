@@ -832,3 +832,125 @@ def test_local_accounts(monkeypatch):
     assert e.value.status_code == 429
     run(wipe())
 
+
+
+def test_automation_agents():
+    from fastapi import HTTPException
+
+    from app.api.deps import Principal
+    from app.api.routes import automation as api
+    from app.automation import analyst, autopilot, distributor
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    uid = run(repo.get_or_create_user("user_autopilot"))
+    ws = uuid.UUID(run(repo.create_workspace(uid, "Autopilot ws"))["id"])
+    p = Principal(user_id=uid, clerk_user_id="u", session_id=None, workspace_id=ws, role="owner")
+    now = datetime.now(UTC)
+    started = []
+
+    # No brief yet: says so once a day, starts nothing
+    assert "no channel brief" in run(autopilot.tick(ws, started.append))[0]
+    assert run(autopilot.tick(ws, started.append)) == [] and started == []
+
+    async def seed():
+        async with SessionLocal() as db:
+            pages = [m.SocialAccount(workspace_id=ws, platform="facebook", external_id=f"pg{i}",
+                                     display_name=f"Page {i}", encrypted_token="x") for i in range(2)]
+            stale = m.SocialAccount(workspace_id=ws, platform="youtube", external_id="yt", display_name="Chan",
+                                    encrypted_token="x", status="reauth_required")
+            db.add_all([*pages, stale])
+            await db.flush()
+            brief = m.ChannelBriefRow(workspace_id=ws, brief={"niche": "Space"}, account_ids=[pages[0].id])
+            db.add(brief)
+            await db.flush()
+            old = m.AgentRun(brief_id=brief.id, status="producing", created_at=now - timedelta(days=2))
+            db.add(old)
+            await db.flush()
+            jobs = []
+            for i, (views, hour) in enumerate([(900, 18), (700, 18), (100, 9), (50, 9)]):
+                it = m.ContentItem(run_id=old.id, idea={"working_title": f"Post {i}"}, format="reel", status="done",
+                                   script={"title": f"Post {i}"})
+                db.add(it)
+                await db.flush()
+                j = m.PublishJob(content_item_id=it.id, social_account_id=pages[0].id, platform="facebook",
+                                 idempotency_key=f"auto{i}", status="published", remote_post_id=f"r{i}",
+                                 permalink=f"https://facebook.com/r{i}",
+                                 scheduled_for=(now - timedelta(days=1)).replace(hour=hour))
+                db.add(j)
+                await db.flush()
+                db.add(m.PostMetric(time=now, publish_job_id=j.id, metrics={"views": views}))
+                jobs.append(j)
+            failing = m.ContentItem(run_id=old.id, idea={"working_title": "F"}, format="photo", status="failed")
+            db.add(failing)
+            await db.flush()
+            bad = m.PublishJob(content_item_id=failing.id, social_account_id=pages[0].id, platform="facebook",
+                               idempotency_key="auto-bad", status="error", error="timeout", request={"x": 1})
+            blocked = m.PublishJob(content_item_id=failing.id, social_account_id=pages[1].id, platform="facebook",
+                                   idempotency_key="auto-blocked", status="error", request={"x": 1},
+                                   error="Blocked by the rules check: bait")
+            db.add_all([bad, blocked])
+            await db.commit()
+            return pages, jobs[0].id, bad.id, blocked.id
+    pages, top_job, bad_id, blocked_id = run(seed())
+
+    notes = run(autopilot.tick(ws, started.append))
+    assert len(started) == 1 and any(n.startswith("Started a run for “Space”") for n in notes)
+    assert any("Retrying a failed facebook post" in n for n in notes)
+    assert any("Chan (youtube) needs to be reconnected" in n for n in notes)
+    assert run(autopilot.tick(ws, started.append)) == [] and len(started) == 1   # planning run counts; retry once
+
+    async def job_status(job_id):
+        async with SessionLocal() as db:
+            return (await db.get(m.PublishJob, job_id)).status
+    assert run(job_status(bad_id)) == "queued" and run(job_status(blocked_id)) == "error"
+
+    insights = run(analyst.analyze(ws))
+    assert insights["best_hours_utc"] == [18, 9] and insights["posts_analyzed"] == 4
+
+    shared = []
+
+    async def fake_share(page, link, message):
+        shared.append((page.display_name, link, message))
+        return f"x{len(shared)}"
+    assert run(distributor.cross_post(ws, fake_share)) == []          # off by default
+    run(api.update_autopilot(api.AutopilotIn(cross_post=True, enabled=True), p))
+    notes = run(distributor.cross_post(ws, fake_share))
+    assert shared[0][:2] == ("Page 1", "https://facebook.com/r0") and len(notes) == 2   # top 2 posts to the other Page
+    assert run(distributor.cross_post(ws, fake_share)) == [] and len(shared) == 2       # never twice
+
+    ov = run(api.agents_overview(p))
+    assert ov["agents"]["autopilot"]["enabled"] and ov["agents"]["strategist"]["planning"] == 1
+    assert ov["agents"]["distributor"]["cross_posts_7d"] == 2 and ov["agents"]["platforms"]["published_7d"]["facebook"] == 4
+    kinds = {e["kind"] for e in ov["feed"]}
+    assert {"started_run", "retried", "needs_reconnect", "insights", "top_post", "cross_posted"} <= kinds
+
+    # Share kit
+    with pytest.raises(HTTPException):
+        run(api.write_drafts(top_job, p))                                # no targets yet
+    t = run(api.add_target(api.TargetIn(name="Space fans", url="https://www.facebook.com/groups/spacefans"), p))
+
+    async def fake_texts(post, targets):
+        return {0: f"Thought {targets[0]['name']} would enjoy {post['title']}."}
+    import app.automation.distributor as dist
+    orig = dist.write_share_texts
+    dist.write_share_texts = fake_texts
+    try:
+        assert run(api.write_drafts(top_job, p)) == {"written": 1}
+        assert run(api.write_drafts(top_job, p)) == {"written": 0}       # already written
+    finally:
+        dist.write_share_texts = orig
+    kit = run(api.share_kit(14, p))
+    post = next(k for k in kit if k["job_id"] == str(top_job))
+    draft = post["drafts"][0]
+    assert draft["text"] == "Thought Space fans would enjoy Post 0." and draft["target_id"] == t["id"]
+    run(api.edit_draft(uuid.UUID(draft["id"]), api.DraftEdit(text="Edited intro"), p))
+    run(api.mark_shared(uuid.UUID(draft["id"]), p))
+    post = next(k for k in run(api.share_kit(14, p)) if k["job_id"] == str(top_job))
+    assert post["drafts"][0]["text"] == "Edited intro" and post["drafts"][0]["shared_at"]
+    viewer = Principal(user_id=uid, clerk_user_id="u", session_id=None, workspace_id=ws, role="viewer")
+    with pytest.raises(HTTPException):
+        run(api.add_target(api.TargetIn(name="x", url="https://example.com"), viewer))
+    run(api.delete_target(uuid.UUID(t["id"]), p))
+    assert run(api.list_targets(p)) == []

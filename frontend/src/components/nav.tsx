@@ -18,6 +18,7 @@ export const NAV_GROUPS: { hi: string; en: string; links: NavLink[] }[] = [
   { hi: "बनाएँ", en: "Create", links: [
     { href: "/runs", icon: "play", hi: "एजेंट का काम", en: "Agent runs", desc: ["पोस्टें बनती हुई देखें", "Watch posts being made"] },
     { href: "/approvals", icon: "check", hi: "मंज़ूरी", en: "Approvals", desc: ["पोस्ट approve करें", "Approve posts"] },
+    { href: "/clipper", icon: "film", hi: "Clipper", en: "Clipper", desc: ["लंबे वीडियो से reels", "Reels from your long videos"] },
     { href: "/briefs", icon: "doc", hi: "Briefs", en: "Briefs", desc: ["पेज किस बारे में है", "What each page is about"] },
   ] },
   { hi: "ऑटोमेशन", en: "Automation", links: [

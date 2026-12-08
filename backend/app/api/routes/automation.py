@@ -97,6 +97,12 @@ async def agents_overview(p: Principal = Depends(current_principal)):
         shares = dict((await db.execute(
             select(ShareDraft.shared_at.is_not(None), func.count()).where(ShareDraft.target_id.in_(targets))
             .group_by(ShareDraft.shared_at.is_not(None)))).all())
+        from app.db.models import ClipJob
+
+        clip_running = (await db.execute(select(func.count()).select_from(ClipJob).where(
+            ClipJob.workspace_id == ws, ClipJob.status.notin_(("done", "failed"))))).scalar_one()
+        clip_jobs_week = (await db.execute(select(ClipJob.clips).where(
+            ClipJob.workspace_id == ws, ClipJob.created_at >= week, ClipJob.status == "done"))).scalars().all()
         agent_events = (await db.execute(select(AgentEvent).where(AgentEvent.workspace_id == ws)
                                          .order_by(AgentEvent.created_at.desc()).limit(25))).scalars().all()
         post_events = (await db.execute(
@@ -111,6 +117,8 @@ async def agents_overview(p: Principal = Depends(current_principal)):
     feed.sort(key=lambda x: x["at"], reverse=True)
     return {
         "agents": {
+            "clipper": {"running": clip_running,
+                        "clips_7d": sum(len((c or {}).get("items", [])) for c in clip_jobs_week)},
             "autopilot": {"enabled": st.enabled, "last_run_at": st.last_tick_at.isoformat() if st.last_tick_at else None},
             "strategist": {"planning": planning},
             "creator": {"writing": items.get("drafting", 0)},

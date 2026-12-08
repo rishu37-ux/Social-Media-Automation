@@ -25,6 +25,7 @@ import type {
   SettingsGroup,
   AIProviderInfo,
   AgentFeedItem,
+  ClipJob,
   Playbook,
   AutopilotSettings,
   ShareTarget,
@@ -528,6 +529,15 @@ const getTargets = (): ShareTarget[] => (targets ??= [
 ]);
 const drafts = new Map<string, { id: string; target_id: string; text: string; shared_at: string | null }[]>();
 let starter: StarterStatus = { state: "idle" };
+let clipJobs: ClipJob[] | null = null;
+const getClipJobs = (): ClipJob[] => (clipJobs ??= [{
+  id: "clip-demo", brief_id: "demo-brief", run_id: null, source_url: "https://www.youtube.com/watch?v=demo", source_title: "Live Q&A: ask an astronomer",
+  uploaded: false, max_clips: 4, max_minutes: 90, status: "done", progress: "4 clips are waiting for your approval", error: null,
+  created_at: new Date(Date.now() - 3 * 3600_000).toISOString(), clips: [
+    { item_id: "d1", title: "How far is the nearest star, really?", start: 734, end: 771, score: 9 },
+    { item_id: "d2", title: "The one question astronomers can't answer", start: 2280, end: 2322, score: 8 },
+    { item_id: "d3", title: "Can you see Saturn's rings with binoculars?", start: 3105, end: 3133, score: 8 },
+    { item_id: "d4", title: "What a black hole would do to Earth", start: 4410, end: 4458, score: 7 }] }]);
 
 function agentFeed(now: number): AgentFeedItem[] {
   const m = (min: number) => new Date(now - min * 60_000).toISOString();
@@ -746,6 +756,22 @@ export const demoApi: StudioApi = {
   teamMembers: () => wait([{ id: "demo-user", email: "you@example.com", is_admin: true, created_at: new Date().toISOString() }]),
   addTeamMember: (body: { email: string }) => wait({ id: nextId("user"), email: body.email }),
   changePassword: () => wait({ ok: true }),
+  clipJobs: () => wait([...getClipJobs()]),
+  clipLink: (body) => {
+    const job: ClipJob = { id: nextId("clip"), brief_id: body.brief_id, run_id: null, source_url: body.url, source_title: null,
+      uploaded: false, max_clips: body.max_clips, max_minutes: body.max_minutes, status: "queued", progress: null, error: null,
+      clips: [], created_at: new Date().toISOString() };
+    getClipJobs().unshift(job);
+    const steps: [ClipJob["status"], string][] = [["fetching", "Reading the video"], ["transcribing", "Getting the words from the video's subtitles"],
+      ["picking", "Finding the best moments"], ["rendering", "Making clip 2 of 3"]];
+    steps.forEach(([status, progress], i) => setTimeout(() => Object.assign(job, { status, progress, source_title: "My 1-hour podcast: Space myths" }), 1500 * (i + 1)));
+    setTimeout(() => Object.assign(job, { status: "done", progress: "3 clips are waiting for your approval", clips: [
+      { item_id: "c1", title: "The Moon is drifting away", start: 312, end: 348, score: 9 },
+      { item_id: "c2", title: "Why Venus spins backwards", start: 1204, end: 1241, score: 8 },
+      { item_id: "c3", title: "Nobody has seen this side", start: 2630, end: 2662, score: 7 }] }), 1500 * 6);
+    return wait({ ...job });
+  },
+  clipUpload: () => Promise.reject(new Error("Uploading is off in the preview; use a link")),
   addLesson: (briefId: string, text: string) => {
     const b = getBriefs().find((x) => x.id === briefId)!;
     b.lessons = [...(b.lessons ?? []), { id: nextId("lesson"), text, source: "you", at: new Date().toISOString() }];
@@ -784,6 +810,7 @@ export const demoApi: StudioApi = {
           scheduled: jobs.filter((j) => j.status === "scheduled").length + 4, failed: jobs.filter((j) => j.status === "error").length },
         platforms: { published_7d: { facebook: 14, instagram: 9, youtube: 9 } },
         analyst: { insights: ap.insights },
+        clipper: { running: getClipJobs().filter((j) => !["done", "failed"].includes(j.status)).length, clips_7d: 4 },
         distributor: { cross_posts_7d: 3, share_drafts_open: [...drafts.values()].flat().filter((d) => !d.shared_at).length,
           shared: [...drafts.values()].flat().filter((d) => d.shared_at).length + 5, cross_post_on: ap.cross_post },
       },

@@ -347,6 +347,7 @@ export interface AgentFeedItem {
 
 export interface AgentsOverview {
   agents: {
+    clipper?: { running: number; clips_7d: number };
     autopilot: { enabled: boolean; last_run_at: string | null };
     strategist: { planning: number };
     creator: { writing: number };
@@ -375,10 +376,30 @@ export interface ShareKitPost {
 
 export type StarterStatus = { state: "idle" | "queued" | "running" | "done" | "failed"; mood?: string; checking?: string; added?: number; skipped?: number; error?: string };
 
+export interface ClipJob {
+  id: string;
+  brief_id: string;
+  run_id: string | null;
+  source_url: string | null;
+  source_title: string | null;
+  uploaded: boolean;
+  max_clips: number;
+  max_minutes: number;
+  status: "queued" | "fetching" | "transcribing" | "picking" | "rendering" | "done" | "failed";
+  progress: string | null;
+  error: string | null;
+  clips: { item_id: string; title: string; start: number; end: number; score: number }[];
+  created_at: string;
+}
+
 export interface TeamMember { id: string; email: string; is_admin: boolean; created_at: string }
 
 const httpApi = (auth: ApiAuth) => ({
   teamMembers: () => request<TeamMember[]>("/api/auth/users", auth),
+  clipJobs: () => request<ClipJob[]>("/api/clips", auth),
+  clipLink: (body: { brief_id: string; url: string; max_clips: number; max_minutes: number; rights_confirmed: boolean }) =>
+    request<ClipJob>("/api/clips", auth, { method: "POST", body: JSON.stringify(body) }),
+  clipUpload: (form: FormData) => request<ClipJob>("/api/clips/upload", auth, { method: "POST", body: form }),
   autopilot: () => request<AutopilotSettings>("/api/autopilot", auth),
   addLesson: (briefId: string, text: string) =>
     request<Brief>(`/api/briefs/${briefId}/lessons`, auth, { method: "POST", body: JSON.stringify({ text }) }),

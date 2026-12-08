@@ -7,6 +7,7 @@ from app.api.routes import (
     auth,
     automation,
     briefs,
+    clips,
     goals,
     media,
     music,
@@ -30,6 +31,7 @@ def create_app() -> FastAPI:
     )
     app.include_router(auth.router)
     app.include_router(automation.router)
+    app.include_router(clips.router)
     app.include_router(media.router)
     app.include_router(accounts.router)
     app.include_router(runs.router)

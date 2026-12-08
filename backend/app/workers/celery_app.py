@@ -19,6 +19,7 @@ celery.conf.update(
         "app.workers.tasks.grow_all": {"queue": "sync"},
         "app.workers.tasks.automation_now": {"queue": "sync"},
         "app.workers.tasks.music_starter_pack": {"queue": "sync"},
+        "app.workers.tasks.make_clips": {"queue": "agents"},
     },
     beat_schedule={
         "dispatch-due-posts": {"task": "app.workers.tasks.dispatch_due_posts", "schedule": 60.0},

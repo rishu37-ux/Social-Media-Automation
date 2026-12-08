@@ -1,6 +1,6 @@
 from app.agents import playbook
 from app.agents.prompts import STRATEGIST_SYSTEM
-from app.agents.schemas import FACEBOOK_ONLY_FORMATS, ContentPlan, Platform, PostFormat
+from app.agents.schemas import CAROUSEL_PLATFORMS, FACEBOOK_ONLY_FORMATS, ContentPlan, Platform, PostFormat
 from app.agents.state import StrategyState
 from app.core.llm import structured_call
 
@@ -32,6 +32,9 @@ async def strategist_node(state: StrategyState) -> dict:
             idea.format = allowed[0]
         if idea.format in FACEBOOK_ONLY_FORMATS:
             idea.target_platforms = [Platform.FACEBOOK]
+        elif idea.format == PostFormat.CAROUSEL:
+            idea.target_platforms = ([p for p in idea.target_platforms if p in CAROUSEL_PLATFORMS and p in brief.platforms]
+                                     or [p for p in brief.platforms if p in CAROUSEL_PLATFORMS] or [Platform.FACEBOOK])
         else:
             idea.target_platforms = [p for p in idea.target_platforms if p in brief.platforms] or brief.platforms
     # Timing is done in code: each post goes to the best free peak hour for its platform

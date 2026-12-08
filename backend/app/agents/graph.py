@@ -20,7 +20,7 @@ from app.agents.strategist import strategist_node
 from app.compliance import check_asset, check_post
 from app.db import repo
 from app.pipeline.composer import render_video
-from app.pipeline.images import render_image
+from app.pipeline.images import render_carousel, render_image
 
 MAX_REVISIONS = 2
 MAX_AUTO_FIXES = 2  # rules-check rewrites before a person has to look
@@ -28,7 +28,7 @@ MAX_AUTO_FIXES = 2  # rules-check rewrites before a person has to look
 # Pydantic models stored in graph state must be allow-listed for checkpoint
 # deserialization (LangGraph blocks unknown types by default).
 _STATE_TYPES = (schemas.ChannelBrief, schemas.ContentIdea, schemas.ContentPlan, schemas.Scene,
-                schemas.VideoScript, schemas.StaticPost, schemas.PlatformPost, schemas.PublishPlan,
+                schemas.VideoScript, schemas.StaticPost, schemas.Slide, schemas.CarouselPost, schemas.PlatformPost, schemas.PublishPlan,
                 schemas.RenderedAsset, schemas.Platform, schemas.PostFormat)
 CHECKPOINT_SERDE = JsonPlusSerializer(allowed_msgpack_modules=[(t.__module__, t.__name__) for t in _STATE_TYPES])
 
@@ -76,16 +76,19 @@ async def render_node(state: ItemState) -> dict:
                                         fmt == schemas.PostFormat.VIDEO)
     elif fmt == schemas.PostFormat.TEXT:
         asset = schemas.RenderedAsset(media_type="none")
+    elif fmt == schemas.PostFormat.CAROUSEL:
+        asset = await asyncio.to_thread(render_carousel, item_id, state["script"])
     else:
         asset = await asyncio.to_thread(render_image, item_id, state["script"], fmt)
     if asset.media_s3_key:
         await repo.save_asset(item_id, asset)
     await repo.log_event(item_id, "renderer", "rendered",
                          {"video": f"Rendered a {asset.duration_s:.0f}-second video", "image": "Made the image",
+                          "carousel": f"Made {len(asset.media_s3_keys)} carousel slides",
                           "none": "Text post: nothing to render"}[asset.media_type]
                          + (f" with music ({asset.music_license})" if asset.music_source
                             else " with the voiceover only" if asset.media_type == "video" else "") + ".",
-                         {"media_type": asset.media_type, "duration_s": asset.duration_s,
+                         {"media_type": asset.media_type, "duration_s": asset.duration_s, "slides": len(asset.media_s3_keys),
                           "music": asset.music_source, "music_license": asset.music_license})
     # Media checks (music licence) join the text checks from check_content.
     report = check_asset(asset, fmt.value)

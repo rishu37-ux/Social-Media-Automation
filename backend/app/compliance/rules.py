@@ -159,6 +159,7 @@ def check_post(script, banned_topics: list[str], previous_texts: list[str] = ())
     """Creator output (VideoScript or StaticPost) before it's rendered."""
     parts = [getattr(script, f, "") or "" for f in ("title", "description", "caption", "overlay_text")]
     parts += [s.voiceover + " " + s.on_screen_text for s in getattr(script, "scenes", [])]
+    parts += [s.headline + "\n" + s.body for s in getattr(script, "slides", [])]
     text = "\n".join(parts)
     report = check_text(text, banned_topics)
 

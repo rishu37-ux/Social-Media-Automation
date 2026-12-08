@@ -281,9 +281,11 @@ async def save_asset(item_id: str, asset: RenderedAsset) -> None:
         cid = uuid.UUID(item_id)
         # A revision re-renders to the same S3 keys; replace the rows so each item has one current asset.
         await db.execute(delete(MediaAsset).where(MediaAsset.content_item_id == cid,
-                                                  MediaAsset.kind.in_(("video", "image", "thumbnail"))))
+                                                  MediaAsset.kind.in_(("video", "image", "thumbnail", "carousel", "slide"))))
         db.add(MediaAsset(content_item_id=cid, kind=asset.media_type, s3_key=asset.media_s3_key,
                           duration_s=asset.duration_s or None, attribution="; ".join(asset.attributions) or None))
+        for key in asset.media_s3_keys[1:]:  # carousel: the cover is the row above, the other slides here
+            db.add(MediaAsset(content_item_id=cid, kind="slide", s3_key=key))
         if asset.thumbnail_s3_key and asset.thumbnail_s3_key != asset.media_s3_key:
             db.add(MediaAsset(content_item_id=cid, kind="thumbnail", s3_key=asset.thumbnail_s3_key))
         await db.commit()

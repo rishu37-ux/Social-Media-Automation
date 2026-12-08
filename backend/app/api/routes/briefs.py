@@ -104,6 +104,8 @@ async def _validated(db: AsyncSession, body: BriefIn, p: Principal) -> tuple[Cha
         raise HTTPException(400, "Pick at most one account per platform; the Publisher posts to one account each.")
     if any(a.status != "active" for a in accounts):
         raise HTTPException(400, "Reconnect the selected accounts that need it before using them in a brief.")
+    if PostFormat.CAROUSEL in body.formats and not set(platforms) & {"facebook", "instagram"}:
+        raise HTTPException(400, "Carousels publish to Instagram and Facebook: select one of those accounts.")
     facebook_only = [f.value for f in body.formats if f in FACEBOOK_ONLY_FORMATS]
     if facebook_only and "facebook" not in platforms:
         raise HTTPException(400, f"{', '.join(facebook_only)} posts publish to Facebook: select a Facebook Page.")

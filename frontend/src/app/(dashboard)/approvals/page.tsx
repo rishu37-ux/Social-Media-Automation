@@ -143,7 +143,7 @@ function RulesPanel({ report }: { report: RulesReport | null }) {
   );
 }
 
-const ASPECT: Record<string, string> = { reel: "aspect-[9/16]", story: "aspect-[9/16]", photo: "aspect-[4/5]", video: "aspect-video" };
+const ASPECT: Record<string, string> = { reel: "aspect-[9/16]", story: "aspect-[9/16]", photo: "aspect-[4/5]", carousel: "aspect-[4/5]", video: "aspect-video" };
 
 /** What the post will look like: the rendered video or image, or the text post itself. */
 function Preview({ item }: { item: ApprovalItem }) {
@@ -155,6 +155,7 @@ function Preview({ item }: { item: ApprovalItem }) {
       </div>
     );
   }
+  if (item.format === "carousel") return <CarouselPreview item={item} />;
   if (item.preview_url && item.media_type === "video")
     return <video src={item.preview_url} controls playsInline className={`${aspect} w-full rounded-lg bg-black`} />;
   if (item.preview_url)
@@ -169,3 +170,29 @@ function Preview({ item }: { item: ApprovalItem }) {
     </div>
   );
 }
+
+/** Swipeable slides (rendered images, or the slide text in demo mode). */
+function CarouselPreview({ item }: { item: ApprovalItem }) {
+  const urls = item.preview_urls ?? [];
+  const slides = item.script?.slides ?? [];
+  const count = Math.max(urls.length, slides.length);
+  return (
+    <div>
+      <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1" aria-label={`Carousel, ${count} slides`}>
+        {Array.from({ length: count }, (_, i) => (
+          <div key={i} className="relative aspect-[4/5] w-[85%] shrink-0 snap-center overflow-hidden rounded-lg bg-ink">
+            {urls[i] ? <img src={urls[i]} alt={slides[i]?.headline ?? `Slide ${i + 1}`} className="h-full w-full object-cover" /> : (
+              <div className="flex h-full flex-col justify-center gap-2 p-5 text-white">
+                <p className="text-lg font-bold leading-tight">{slides[i]?.headline}</p>
+                <p className="text-sm text-white/80">{slides[i]?.body}</p>
+              </div>
+            )}
+            <span className="absolute bottom-2 right-2 rounded bg-black/50 px-1.5 text-xs text-white">{i + 1}/{count}</span>
+          </div>
+        ))}
+      </div>
+      <p className="mt-1 text-xs text-neutral-500">Swipe to see all {count} slides</p>
+    </div>
+  );
+}
+

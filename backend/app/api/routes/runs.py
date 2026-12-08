@@ -84,14 +84,27 @@ async def pending_approvals(p: Principal = Depends(current_principal)):
             .join(AgentRun).join(ChannelBriefRow)
             # outer join: text posts have no media
             .outerjoin(MediaAsset, (MediaAsset.content_item_id == ContentItem.id)
-                       & MediaAsset.kind.in_(("video", "image")))
+                       & MediaAsset.kind.in_(("video", "image", "carousel")))
             .where(ChannelBriefRow.workspace_id == p.workspace_id, ContentItem.status == "awaiting_approval")
         )).all()
+        slides: dict = {}
+        carousel_ids = [item.id for item, _, kind in rows if kind == "carousel"]
+        if carousel_ids:
+            for cid, skey in (await db.execute(select(MediaAsset.content_item_id, MediaAsset.s3_key).where(
+                    MediaAsset.content_item_id.in_(carousel_ids), MediaAsset.kind == "slide"))).all():
+                slides.setdefault(cid, []).append(skey)
+
+    def slide_no(key: str) -> int:
+        digits = "".join(c for c in key.rsplit("-", 1)[-1] if c.isdigit())
+        return int(digits or 0)
+
     return [
         {"id": str(item.id), "format": item.format, "idea": item.idea, "script": item.script,
          "compliance": item.compliance,
          "media_type": kind or "none",
-         "preview_url": presigned_get_url(key, expires_s=900) if key else None}
+         "preview_url": presigned_get_url(key, expires_s=900) if key else None,
+         "preview_urls": [presigned_get_url(k, expires_s=900)
+                          for k in [key, *sorted(slides.get(item.id, []), key=slide_no)]] if kind == "carousel" else []}
         for item, key, kind in rows
     ]
 

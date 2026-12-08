@@ -14,6 +14,7 @@ class PublishRequest(BaseModel):
     idempotency_key: str
     format: PostFormat = PostFormat.REEL
     media_s3_key: str | None = None  # mp4 for reels/videos, jpg for photos/stories, None for text
+    media_s3_keys: list[str] = []  # carousel slides (jpg), in order
     thumbnail_s3_key: str | None = None
     title: str
     caption: str

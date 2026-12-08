@@ -66,11 +66,11 @@ class FacebookConnector(PlatformConnector):
         return {}
 
     async def publish(self, req: PublishRequest) -> PublishResult:
-        if req.format != PostFormat.TEXT and not req.media_s3_key:
+        if req.format != PostFormat.TEXT and not (req.media_s3_key or req.media_s3_keys):
             raise ValueError(f"{req.format} post has no media")
         handler = {
             PostFormat.REEL: self._reel, PostFormat.VIDEO: self._video, PostFormat.TEXT: self._text,
-            PostFormat.PHOTO: self._photo, PostFormat.STORY: self._story,
+            PostFormat.PHOTO: self._photo, PostFormat.STORY: self._story, PostFormat.CAROUSEL: self._carousel,
         }[req.format]
         async with httpx.AsyncClient(timeout=120) as http:
             return await handler(http, req)
@@ -123,6 +123,21 @@ class FacebookConnector(PlatformConnector):
         }))
         post_id = data.get("post_id") or data["id"]  # insights live on the post, not the photo
         return PublishResult(remote_id=post_id, status="published", permalink=f"https://www.facebook.com/{post_id}")
+
+    async def _carousel(self, http: httpx.AsyncClient, req: PublishRequest) -> PublishResult:
+        """Multi-photo post: upload each slide unpublished, then one feed post that attaches them in order."""
+        page_id = self.account.external_id
+        keys = req.media_s3_keys or [req.media_s3_key]
+        ids = []
+        for key in keys:
+            photo = self._check(await http.post(graph_url(f"{page_id}/photos"), data={
+                "url": presigned_get_url(key, expires_s=3600), "published": "false", "access_token": self._token,
+            }))
+            ids.append(photo["id"])
+        data = {"message": req.caption, "access_token": self._token}
+        data |= {f"attached_media[{i}]": f'{{"media_fbid":"{pid}"}}' for i, pid in enumerate(ids)}
+        post = self._check(await http.post(graph_url(f"{page_id}/feed"), data=data))
+        return PublishResult(remote_id=post["id"], status="published", permalink=f"https://www.facebook.com/{post['id']}")
 
     async def _story(self, http: httpx.AsyncClient, req: PublishRequest) -> PublishResult:
         page_id = self.account.external_id

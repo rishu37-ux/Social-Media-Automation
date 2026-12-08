@@ -83,6 +83,7 @@ async def publish_node(state: ItemState) -> dict:
             idempotency_key=f"{item_id}:{post.platform}",
             format=state["idea"].format,
             media_s3_key=asset.media_s3_key,
+            media_s3_keys=asset.media_s3_keys,
             thumbnail_s3_key=asset.thumbnail_s3_key,
             title=post.title or script.title,
             caption=post.caption,

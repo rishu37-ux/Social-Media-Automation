@@ -106,3 +106,84 @@ def render_image(content_item_id: str, post: StaticPost, fmt: PostFormat) -> Ren
         upload_file(out, key, "image/jpeg")
     log.info("rendered %s image for %s", fmt.value, content_item_id)
     return RenderedAsset(media_type="image", media_s3_key=key, thumbnail_s3_key=key, attributions=[credit])
+
+
+# ---------- Carousels (Instagram and Facebook) ----------
+
+SLIDE_SIZE = (1080, 1350)  # 4:5, the tallest feed size on both platforms
+
+
+def _gradient(size: tuple[int, int], out: str) -> str:
+    """Plain background when no stock photo fits: a deep diagonal gradient."""
+    W, H = size
+    top, bottom = (42, 10, 16), (110, 20, 36)
+    img = Image.new("RGB", (W, H))
+    draw = ImageDraw.Draw(img)
+    for y in range(H):
+        t = y / H
+        draw.line([(0, y), (W, y)], fill=tuple(int(a + (b - a) * t) for a, b in zip(top, bottom)))
+    img.save(out, "JPEG", quality=90)
+    return out
+
+
+def compose_slide(src: str, headline: str, body: str, index: int, total: int, out: str,
+                  size: tuple[int, int] = SLIDE_SIZE) -> str:
+    """Cover-crop the background, darken it, and draw the headline, body and "2/6" counter."""
+    W, H = size
+    img = Image.open(src).convert("RGB")
+    scale = max(W / img.width, H / img.height)
+    img = img.resize((round(img.width * scale), round(img.height * scale)), Image.LANCZOS)
+    left, top = (img.width - W) // 2, (img.height - H) // 2
+    img = img.crop((left, top, left + W, top + H))
+    img = Image.blend(img, Image.new("RGB", (W, H), (0, 0, 0)), 0.55 if index else 0.45)
+    draw = ImageDraw.Draw(img)
+    margin = int(W * 0.08)
+    width = W - 2 * margin
+
+    def fit(text: str, start: int, stop: int, max_h: float):
+        for font_size in range(start, stop - 1, -4):
+            font = bold_font(text, font_size)
+            wrapped = wrap_text(text, max(8, int(width / (font_size * 0.55))))
+            box = draw.multiline_textbbox((0, 0), wrapped, font=font, spacing=font_size // 4)
+            if box[2] - box[0] <= width and box[3] - box[1] <= max_h:
+                return font, wrapped, font_size, box[3] - box[1]
+        return font, wrapped, stop, box[3] - box[1]
+
+    head = headline.strip() or " "
+    h_font, h_text, h_size, h_height = fit(head, 112 if index == 0 else 84, 44, H * (0.5 if index == 0 else 0.3))
+    blocks = [(h_font, h_text, h_size, h_height)]
+    if body.strip():
+        blocks.append(fit(body.strip(), 52, 30, H * 0.4))
+    gap = 36
+    total_h = sum(b[3] for b in blocks) + gap * (len(blocks) - 1)
+    y = (H - total_h) / 2
+    for i, (font, text, size_, height) in enumerate(blocks):
+        draw.multiline_text((margin, y), text, font=font, fill="white" if i == 0 else (235, 235, 235),
+                            spacing=size_ // 4, stroke_width=max(2, size_ // 18) if i == 0 else 0, stroke_fill="black")
+        y += height + gap
+    counter = f"{index + 1}/{total}"
+    draw.text((W - margin, H - margin // 2 - 24), counter, font=bold_font(counter, 30), fill=(230, 230, 230), anchor="rm")
+    img.save(out, "JPEG", quality=90)
+    return out
+
+
+def render_carousel(content_item_id: str, post) -> RenderedAsset:
+    """One 4:5 image per slide: a free stock photo (or a gradient) with the slide's text on it."""
+    keys, credits = [], []
+    with tempfile.TemporaryDirectory(prefix="carousel_") as tmp:
+        for i, slide in enumerate(post.slides):
+            src = str(Path(tmp) / f"src_{i}.jpg")
+            try:
+                src, credit = find_stock_photo(slide.image_keywords or post.slides[0].image_keywords, "portrait", src)
+                credits.append(credit)
+            except Exception as exc:  # no photo for these keywords: a plain background still reads well
+                log.info("carousel slide %d: no stock photo (%s); using a gradient", i, exc)
+                _gradient(SLIDE_SIZE, src)
+            out = compose_slide(src, slide.headline, slide.body, i, len(post.slides), str(Path(tmp) / f"slide_{i}.jpg"))
+            key = f"renders/{content_item_id}/slide-{i + 1}.jpg"
+            upload_file(out, key, "image/jpeg")
+            keys.append(key)
+    log.info("rendered %d carousel slides for %s", len(keys), content_item_id)
+    return RenderedAsset(media_type="carousel", media_s3_key=keys[0], thumbnail_s3_key=keys[0], media_s3_keys=keys,
+                         attributions=sorted(set(credits)))
+

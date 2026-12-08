@@ -6,7 +6,7 @@ import type { GetToken, Workspace } from "./session";
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Platform = "youtube" | "instagram" | "facebook";
-export type PostFormat = "reel" | "video" | "photo" | "text" | "story";
+export type PostFormat = "reel" | "video" | "photo" | "text" | "story" | "carousel";
 /** Every format except reels is published to Facebook only. */
 export const FACEBOOK_ONLY_FORMATS: PostFormat[] = ["video", "photo", "text", "story"];
 export type Decision = "approved" | "rejected" | "revise";
@@ -38,9 +38,12 @@ export interface ApprovalItem {
     overlay_text?: string;
     hashtags: string[];
     scenes?: { voiceover: string }[];
+    slides?: { headline: string; body: string }[];
   } | null;
-  media_type: "video" | "image" | "none";
+  media_type: "video" | "image" | "carousel" | "none";
   preview_url: string | null;
+  /** Carousel slides, in order. */
+  preview_urls?: string[];
   compliance: RulesReport | null;
 }
 

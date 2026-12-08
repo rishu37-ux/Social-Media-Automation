@@ -1,7 +1,12 @@
 import logging
 
-from app.agents.prompts import CREATOR_LONG_VIDEO_SYSTEM, CREATOR_STATIC_SYSTEM, CREATOR_SYSTEM
-from app.agents.schemas import PostFormat, StaticPost, VideoScript
+from app.agents.prompts import (
+    CREATOR_CAROUSEL_SYSTEM,
+    CREATOR_LONG_VIDEO_SYSTEM,
+    CREATOR_STATIC_SYSTEM,
+    CREATOR_SYSTEM,
+)
+from app.agents.schemas import CarouselPost, PostFormat, StaticPost, VideoScript
 from app.agents.state import ItemState
 from app.core.llm import structured_call
 
@@ -42,6 +47,11 @@ async def creator_node(state: ItemState) -> dict:
         total = sum(s.est_seconds for s in script.scenes)
         if not lo <= total <= hi:
             raise ValueError(f"{idea.format.value} script is {total:.0f}s, outside {lo:.0f}-{hi:.0f}s; retry")
+    elif idea.format == PostFormat.CAROUSEL:
+        system = CREATOR_CAROUSEL_SYSTEM.format(brief=brief_json)
+        script = await structured_call(system=system, user=user, schema=CarouselPost, effort="medium")
+        if not 3 <= len(script.slides) <= 10:
+            raise ValueError(f"carousel has {len(script.slides)} slides, need 3-10; retry")
     else:
         system = CREATOR_STATIC_SYSTEM.format(format=idea.format.value, brief=brief_json)
         script = await structured_call(system=system, user=user, schema=StaticPost, effort="low")

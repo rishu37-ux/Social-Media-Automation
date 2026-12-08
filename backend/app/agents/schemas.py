@@ -18,11 +18,14 @@ class PostFormat(StrEnum):
     PHOTO = "photo"    # single image with caption (Facebook)
     TEXT = "text"      # text-only post (Facebook)
     STORY = "story"    # 24-hour vertical image story (Facebook)
+    CAROUSEL = "carousel"  # 3-10 swipeable image slides (Instagram and Facebook)
 
 
 # Only reels go to every platform; the other formats are published to Facebook.
 FACEBOOK_ONLY_FORMATS = frozenset({PostFormat.VIDEO, PostFormat.PHOTO, PostFormat.TEXT, PostFormat.STORY})
 VIDEO_FORMATS = frozenset({PostFormat.REEL, PostFormat.VIDEO})
+# Carousels go to Instagram and Facebook (YouTube has no carousel posts).
+CAROUSEL_PLATFORMS = frozenset({"instagram", "facebook"})
 
 
 class ChannelBrief(BaseModel):
@@ -87,6 +90,21 @@ class StaticPost(BaseModel):
     uses_realistic_synthetic_media: bool = False
 
 
+class Slide(BaseModel):
+    headline: str = Field(description="Max 8 words, drawn large on the slide")
+    body: str = Field(description="Max 30 words under the headline; empty on the cover slide is fine")
+    image_keywords: list[str] = Field(description="2-4 keywords for this slide's stock background photo")
+
+
+class CarouselPost(BaseModel):
+    """Swipeable 3-10 slide post written by the Creator."""
+    title: str = Field(description="Internal label for the dashboard, <= 90 chars")
+    caption: str = Field(description="Post caption: 1-3 short paragraphs, the first line stands alone")
+    slides: list[Slide] = Field(description="3-10 slides: a cover that hooks, value slides, a closing slide")
+    hashtags: list[str]
+    uses_realistic_synthetic_media: bool = False
+
+
 class PlatformPost(BaseModel):
     platform: Platform
     caption: str
@@ -100,8 +118,9 @@ class PublishPlan(BaseModel):
 
 
 class RenderedAsset(BaseModel):
-    media_type: Literal["video", "image", "none"]
-    media_s3_key: str | None = None  # None for text posts
+    media_type: Literal["video", "image", "carousel", "none"]
+    media_s3_key: str | None = None  # None for text posts; the cover slide for carousels
+    media_s3_keys: list[str] = []  # carousel slides, in order
     thumbnail_s3_key: str | None = None
     duration_s: float = 0
     attributions: list[str] = []

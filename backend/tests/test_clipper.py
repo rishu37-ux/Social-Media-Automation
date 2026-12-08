@@ -132,6 +132,26 @@ def test_fetch_source_live_records_and_vod_downloads(monkeypatch, tmp_path):
     assert downloads[0]["merge_output_format"] == "mp4"
 
 
+def test_fetch_source_friendly_error(monkeypatch, tmp_path):
+    import yt_dlp
+
+    class Failing:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download=False):
+            raise yt_dlp.utils.DownloadError("ERROR: [youtube] abc: Sign in to confirm you're not a bot")
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Failing)
+    with pytest.raises(ValueError, match="blocked the download.*upload the file instead"):
+        clipper.fetch_source("https://youtube.test/watch?v=abc", tmp_path, 10)
+
+
 def test_transcribe_prefers_subtitles():
     src = clipper.Source("x.mp4", "t", 10, False, [Word("hi", 0, 1)])
     assert clipper.transcribe(src) == [Word("hi", 0, 1)]

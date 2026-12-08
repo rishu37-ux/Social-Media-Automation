@@ -108,6 +108,15 @@ Rules check, Renderer, you (review), Publisher. Studio-wide agents (`backend/app
 * **Distributor** (every 6 h): optionally shares strong Facebook posts to your other connected Pages, a couple at
   a time and each post once per Page.
 
+**Clipper** (`/clipper`, `backend/app/pipeline/clipper.py`): paste a link to your own long video or live stream (or
+upload the file) and it makes vertical reels from the best 15-60 s moments: words from the video's subtitles or
+faster-whisper (open source), moments picked by your AI model and checked in code, a 1080x1920 render with captions and
+the hook on top. A live stream is recorded from now for the minutes you set. Each clip goes through the rules check and
+your approval like any other post. Only for content you own or have the rights to.
+
+**Carousels**: 3-10 swipeable slides (lists, steps, myths vs facts) for Instagram and Facebook, with a free stock
+photo or a gradient behind each slide.
+
 **Page brain and earned autopilot** (`backend/app/agents/brain.py`): every note you write when you ask for changes
 or reject a post becomes a lesson for that page, which the Strategist and Creator follow from then on (edit them on the
 brief). The Strategist also sees what your other pages post this week, so pages don't repeat each other. "Publish

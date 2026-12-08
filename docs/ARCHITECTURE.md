@@ -304,6 +304,8 @@ share_targets(id, workspace_id, name, url, kind, notes)  -- groups the team shar
 share_drafts(id, publish_job_id, target_id, text, shared_at, shared_by)  -- Share kit intros
 cross_posts(id, publish_job_id, social_account_id, remote_post_id)  -- Distributor shares to own Pages
 users(... email, password_hash)  -- built-in sign-in (AUTH_MODE=local)
+channel_briefs(... approval_streak, brain jsonb)  -- earned autopilot and page lessons
+clip_jobs(id, workspace_id, brief_id, run_id, source_url | source_key, status, progress, error, clips jsonb)
 
 Deleting a workspace cascades to everything it owns. To disconnect a social
 account but keep its analytics, set social_accounts.status rather than deleting.
@@ -322,7 +324,7 @@ Social-Media-Automation/
 │   ├── Dockerfile                  # python 3.12 + ffmpeg
 │   ├── pyproject.toml
 │   ├── alembic.ini
-│   ├── migrations/versions/        # 0001 schema, 0002 Timescale, 0003 brief soft delete, 0004 formats/scheduler/goals, 0005 rules report, 0006 portal settings + music library, 0007 post activity log, 0008 local sign-in, 0009 automation agents
+│   ├── migrations/versions/        # 0001 schema, 0002 Timescale, 0003 brief soft delete, 0004 formats/scheduler/goals, 0005 rules report, 0006 portal settings + music library, 0007 post activity log, 0008 local sign-in, 0009 automation agents, 0010 page brain + earned autopilot, 0011 clip jobs
 │   ├── tests/                      # render, HITL graph, auth, Postgres integration
 │   └── app/
 │       ├── main.py                 # FastAPI app factory

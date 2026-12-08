@@ -187,7 +187,7 @@ function CarouselPreview({ item }: { item: ApprovalItem }) {
                 <p className="text-sm text-white/80">{slides[i]?.body}</p>
               </div>
             )}
-            <span className="absolute bottom-2 right-2 rounded bg-black/50 px-1.5 text-xs text-white">{i + 1}/{count}</span>
+            {!urls[i] && <span className="absolute bottom-2 right-2 rounded bg-black/50 px-1.5 text-xs text-white">{i + 1}/{count}</span>}
           </div>
         ))}
       </div>

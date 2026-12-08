@@ -48,6 +48,19 @@ def fetch_source(url: str, workdir: Path, max_minutes: int) -> Source:
     """Download (or record, for live streams) up to max_minutes of `url` into workdir."""
     import yt_dlp
 
+    try:
+        return _fetch(url, workdir, max_minutes)
+    except yt_dlp.utils.DownloadError as exc:
+        reason = re.sub(r"^ERROR:\s*(\[\w+\]\s*[\w-]+:\s*)?", "", str(exc)).split(" (caused by")[0].split("; please")[0]
+        if "Sign in to confirm" in reason or "not a bot" in reason:
+            reason = "the site blocked the download from this server"
+        raise ValueError(f"Couldn't read the video from that link: {reason[:200]}. Check the link, or download the "
+                         "video and upload the file instead.") from None
+
+
+def _fetch(url: str, workdir: Path, max_minutes: int) -> Source:
+    import yt_dlp
+
     limit = max_minutes * 60
     probe = {"quiet": True, "no_warnings": True, "noplaylist": True}
     with yt_dlp.YoutubeDL(probe) as ydl:

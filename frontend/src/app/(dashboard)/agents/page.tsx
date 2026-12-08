@@ -9,7 +9,7 @@ import { DEMO } from "@/lib/demo-flag";
 import { t, useLang } from "@/lib/i18n";
 import { useStudioSession } from "@/lib/session";
 
-type AgentId = "autopilot" | "strategist" | "creator" | "rules" | "renderer" | "reviewer" | "publisher" | "platforms" | "analyst" | "distributor";
+type AgentId = "clipper" | "autopilot" | "strategist" | "creator" | "rules" | "renderer" | "reviewer" | "publisher" | "platforms" | "analyst" | "distributor";
 
 interface AgentInfo {
   id: AgentId;
@@ -25,15 +25,24 @@ interface AgentInfo {
 
 /** What each agent does. Mirrors backend/app/agents (per post) and backend/app/automation (studio-wide). */
 const AGENTS: Record<AgentId, AgentInfo> = {
+  clipper: { id: "clipper", name: "Clipper", icon: "film", role: "Reels from your long videos and streams", ai: true,
+    does: ["Reads a video link, an uploaded file, or records a live stream while it runs",
+      "Gets the words from the video's subtitles, or open-source speech recognition",
+      "Picks stand-alone 15-60 s moments with a strong start; code checks every cut",
+      "Makes vertical reels with captions and the hook on top; each one waits for your approval"],
+    input: "Your video or live stream", output: "Ready reels in Approvals", runs: "When you start it on the Clipper page" },
   autopilot: { id: "autopilot", name: "Autopilot", icon: "bot", role: "Runs the studio on its own",
     does: ["Keeps enough posts in the pipeline; starts a new run from your briefs when it runs low",
+      "Publishing without review is earned per page: only after 10 approvals in a row, and it pauses itself on a change request, rejection or rules block",
       "Raises the target when your views goal is behind", "Retries a failed post once", "Flags accounts that need reconnecting"],
     input: "Pipeline size, goals, failed posts", output: "New runs, retries, alerts", runs: "Every 30 minutes, when switched on" },
   strategist: { id: "strategist", name: "Strategist", icon: "target", role: "Plans what to post", ai: true,
     does: ["Picks topics, formats and posting times for the week", "Learns from the Analyst's notes and recent performance",
+      "Follows the page brain's lessons from your feedback", "Central brain: avoids topics your other pages post this week",
       "Never repeats recent titles"], input: "Brief, Analyst notes, past titles", output: "A content plan (one idea per post)", runs: "At the start of each run" },
   creator: { id: "creator", name: "Creator", icon: "pen", role: "Writes each post", ai: true,
-    does: ["Writes the script, caption or story text in your brief's tone and language", "Rewrites when the rules check or you send it back"],
+    does: ["Writes the script, caption or story text in your brief's tone and language", "Follows the page brain's lessons",
+      "Rewrites when the rules check or you send it back; your notes become lessons for next time"],
     input: "One idea from the plan", output: "Script or post text", runs: "For every planned post" },
   rules: { id: "rules", name: "Rules check", icon: "shield", role: "Keeps posts within platform rules",
     does: ["Blocks engagement bait (English and Hindi), banned topics and copies of earlier posts",
@@ -62,7 +71,7 @@ const AGENTS: Record<AgentId, AgentInfo> = {
 };
 
 const LANES: { title: string; sub: string; nodes: AgentId[] }[] = [
-  { title: "1 · Plan & create", sub: "AI agents turn your brief into finished posts", nodes: ["autopilot", "strategist", "creator", "rules", "renderer"] },
+  { title: "1 · Plan & create", sub: "AI agents turn your brief, or your own videos, into finished posts", nodes: ["clipper", "autopilot", "strategist", "creator", "rules", "renderer"] },
   { title: "2 · Approve & publish", sub: "Nothing goes out without your approval", nodes: ["reviewer", "publisher", "platforms"] },
   { title: "3 · Learn & grow", sub: "Results flow back into the next plan", nodes: ["analyst", "distributor"] },
 ];
@@ -71,6 +80,7 @@ function metric(id: AgentId, o?: AgentsOverview): { text: string; active: boolea
   if (!o) return { text: "…", active: false };
   const a = o.agents;
   switch (id) {
+    case "clipper": return { text: a.clipper?.running ? `Cutting ${a.clipper.running} video${a.clipper.running > 1 ? "s" : ""}` : `${a.clipper?.clips_7d ?? 0} clips this week`, active: (a.clipper?.running ?? 0) > 0 };
     case "autopilot": return { text: a.autopilot.enabled ? "On" : "Off", active: a.autopilot.enabled };
     case "strategist": return { text: a.strategist.planning ? `Planning ${a.strategist.planning} run${a.strategist.planning > 1 ? "s" : ""}` : "Idle", active: a.strategist.planning > 0 };
     case "creator": return { text: a.creator.writing ? `Writing ${a.creator.writing}` : "Idle", active: a.creator.writing > 0 };
@@ -278,7 +288,7 @@ function Toggle({ label, checked, onChange, disabled, big }: { label: string; ch
 }
 
 const AGENT_BADGE: Record<string, string> = {
-  autopilot: "bg-ink text-gold-400", analyst: "bg-gold-100 text-gold-700", distributor: "bg-brand-50 text-brand-700",
+  autopilot: "bg-ink text-gold-400", clipper: "bg-brand-500 text-white", brain: "bg-gold-500 text-ink", analyst: "bg-gold-100 text-gold-700", distributor: "bg-brand-50 text-brand-700",
   strategist: "bg-violet-100 text-violet-900", creator: "bg-sky-100 text-sky-900", rules: "bg-amber-100 text-amber-900",
   renderer: "bg-sky-100 text-sky-900", reviewer: "bg-gold-500 text-ink", publisher: "bg-emerald-100 text-emerald-900",
   platform: "bg-emerald-600 text-white", system: "bg-neutral-200 text-neutral-800",

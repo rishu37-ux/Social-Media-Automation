@@ -102,11 +102,16 @@ function BriefCard({ brief, accountName, canEdit, isEditing, onEdit, onDeleted }
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-medium">{brief.niche}</h2>
         {brief.auto_publish ? (
-          <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-800">Auto-publish</span>
+          brief.autopilot_active ? (
+            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">Autopilot on (earned)</span>
+          ) : (
+            <span className="rounded-full bg-gold-100 px-2 py-0.5 text-xs text-gold-700">Autopilot: earning trust</span>
+          )
         ) : (
           <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700">Review before publishing</span>
         )}
       </div>
+      <TrustMeter brief={brief} />
       <dl className="mt-3 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
         {brief.audience && (<><dt className="text-neutral-500">Audience</dt><dd>{brief.audience}</dd></>)}
         {brief.tone && (<><dt className="text-neutral-500">Tone</dt><dd>{brief.tone}</dd></>)}
@@ -127,6 +132,7 @@ function BriefCard({ brief, accountName, canEdit, isEditing, onEdit, onDeleted }
           </>
         )}
       </dl>
+      <PageBrain brief={brief} canEdit={canEdit} />
       {canEdit && !confirming && (
         <div className="mt-3 flex gap-2 border-t pt-3">
           <button type="button" onClick={onEdit} disabled={isEditing}
@@ -384,5 +390,73 @@ function timezones(current?: string): string[] {
     /* keep UTC */
   }
   return [...new Set([current, local, ...COMMON_TIMEZONES].filter(Boolean) as string[])];
+}
+
+/** Earned autopilot: approvals in a row toward unlocking "publish without review". */
+function TrustMeter({ brief }: { brief: Brief }) {
+  const need = brief.autopilot_unlock ?? 10;
+  const streak = Math.min(brief.approval_streak ?? 0, need);
+  return (
+    <div className="mt-3 rounded-lg bg-[#fbf8f3] p-3 ring-1 ring-[#efe7dc]">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-medium text-ink">Approvals in a row</span>
+        <span className="tabular-nums text-neutral-600">{brief.approval_streak ?? 0} / {need}</span>
+      </div>
+      <div className="mt-1.5 flex gap-1" aria-hidden>
+        {Array.from({ length: need }, (_, i) => (
+          <span key={i} className={`h-1.5 flex-1 rounded-full ${i < streak ? "bg-gold-500" : "bg-neutral-200"}`} />
+        ))}
+      </div>
+      <p className="mt-1.5 text-xs text-neutral-500">
+        {brief.autopilot_active
+          ? "Earned: posts publish without waiting for review. A change request, rejection or rules-check block pauses it."
+          : brief.auto_publish
+            ? `Publishing without review starts after ${need} approvals in a row; until then every post asks you first.`
+            : `Turn on "Publish without review" in Edit; it starts once this page has ${need} approvals in a row.`}
+      </p>
+    </div>
+  );
+}
+
+/** The page's brain: lessons from your feedback that the agents follow. */
+function PageBrain({ brief, canEdit }: { brief: Brief; canEdit: boolean }) {
+  const session = useStudioSession();
+  const client = api(session);
+  const qc = useQueryClient();
+  const [text, setText] = useState("");
+  const refresh = () => qc.invalidateQueries({ queryKey: ["briefs", session.workspaceId] });
+  const add = useMutation({ mutationFn: () => client.addLesson(brief.id, text.trim()), onSuccess: () => { setText(""); refresh(); } });
+  const remove = useMutation({ mutationFn: (id: string) => client.deleteLesson(brief.id, id), onSuccess: refresh });
+  const lessons = brief.lessons ?? [];
+  return (
+    <details className="mt-3 rounded-lg p-3 ring-1 ring-[#efe7dc]" open={lessons.length > 0}>
+      <summary className="cursor-pointer text-xs font-medium text-ink">
+        Page brain · {lessons.length} lesson{lessons.length === 1 ? "" : "s"}
+      </summary>
+      <p className="mt-1 text-xs text-neutral-500">
+        When you ask for changes or reject a post with a note, the note becomes a lesson. The Strategist and Creator follow
+        these for every new post on this page.
+      </p>
+      <ul className="mt-2 flex flex-col gap-1.5">
+        {lessons.map((l) => (
+          <li key={l.id} className="flex items-start gap-2 text-sm">
+            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-gold-500" />
+            <span className="flex-1">{l.text} <span className="text-xs text-neutral-400">· {l.source === "you" ? "added by you" : "from your feedback"}</span></span>
+            {canEdit && (
+              <button type="button" className="text-xs text-brand-600 hover:underline" onClick={() => remove.mutate(l.id)}
+                aria-label={`Remove lesson: ${l.text}`}>Remove</button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {canEdit && (
+        <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim().length >= 3) add.mutate(); }}>
+          <input className="input" value={text} onChange={(e) => setText(e.target.value)} maxLength={300}
+            placeholder="Teach a rule, e.g. Always end with a question" aria-label="New lesson" />
+          <button type="submit" className="btn-outline shrink-0" disabled={text.trim().length < 3 || add.isPending}>Add</button>
+        </form>
+      )}
+    </details>
+  );
 }
 

@@ -6,7 +6,7 @@ import type { GetToken, Workspace } from "./session";
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Platform = "youtube" | "instagram" | "facebook";
-export type PostFormat = "reel" | "video" | "photo" | "text" | "story";
+export type PostFormat = "reel" | "video" | "photo" | "text" | "story" | "carousel";
 /** Every format except reels is published to Facebook only. */
 export const FACEBOOK_ONLY_FORMATS: PostFormat[] = ["video", "photo", "text", "story"];
 export type Decision = "approved" | "rejected" | "revise";
@@ -38,9 +38,12 @@ export interface ApprovalItem {
     overlay_text?: string;
     hashtags: string[];
     scenes?: { voiceover: string }[];
+    slides?: { headline: string; body: string }[];
   } | null;
-  media_type: "video" | "image" | "none";
+  media_type: "video" | "image" | "carousel" | "none";
   preview_url: string | null;
+  /** Carousel slides, in order. */
+  preview_urls?: string[];
   compliance: RulesReport | null;
 }
 
@@ -88,6 +91,12 @@ export interface Brief {
   auto_publish: boolean;
   /** Audience timezone: posts are timed to its local peak hours. */
   timezone?: string;
+  /** Earned autopilot: approvals in a row; publishing without review only acts from autopilot_unlock on. */
+  approval_streak?: number;
+  autopilot_unlock?: number;
+  autopilot_active?: boolean;
+  /** This page's brain: lessons from your feedback, followed by the Strategist and Creator. */
+  lessons?: { id: string; text: string; source: "feedback" | "you"; at: string }[];
 }
 
 export interface BriefInput {
@@ -338,6 +347,7 @@ export interface AgentFeedItem {
 
 export interface AgentsOverview {
   agents: {
+    clipper?: { running: number; clips_7d: number };
     autopilot: { enabled: boolean; last_run_at: string | null };
     strategist: { planning: number };
     creator: { writing: number };
@@ -366,11 +376,35 @@ export interface ShareKitPost {
 
 export type StarterStatus = { state: "idle" | "queued" | "running" | "done" | "failed"; mood?: string; checking?: string; added?: number; skipped?: number; error?: string };
 
+export interface ClipJob {
+  id: string;
+  brief_id: string;
+  run_id: string | null;
+  source_url: string | null;
+  source_title: string | null;
+  uploaded: boolean;
+  max_clips: number;
+  max_minutes: number;
+  status: "queued" | "fetching" | "transcribing" | "picking" | "rendering" | "done" | "failed";
+  progress: string | null;
+  error: string | null;
+  clips: { item_id: string; title: string; start: number; end: number; score: number }[];
+  created_at: string;
+}
+
 export interface TeamMember { id: string; email: string; is_admin: boolean; created_at: string }
 
 const httpApi = (auth: ApiAuth) => ({
   teamMembers: () => request<TeamMember[]>("/api/auth/users", auth),
+  clipJobs: () => request<ClipJob[]>("/api/clips", auth),
+  clipLink: (body: { brief_id: string; url: string; max_clips: number; max_minutes: number; rights_confirmed: boolean }) =>
+    request<ClipJob>("/api/clips", auth, { method: "POST", body: JSON.stringify(body) }),
+  clipUpload: (form: FormData) => request<ClipJob>("/api/clips/upload", auth, { method: "POST", body: form }),
   autopilot: () => request<AutopilotSettings>("/api/autopilot", auth),
+  addLesson: (briefId: string, text: string) =>
+    request<Brief>(`/api/briefs/${briefId}/lessons`, auth, { method: "POST", body: JSON.stringify({ text }) }),
+  deleteLesson: (briefId: string, lessonId: string) =>
+    request<Brief>(`/api/briefs/${briefId}/lessons/${lessonId}`, auth, { method: "DELETE" }),
   updateAutopilot: (body: Partial<Pick<AutopilotSettings, "enabled" | "min_queue" | "retry_failed" | "cross_post">>) =>
     request<AutopilotSettings>("/api/autopilot", auth, { method: "PUT", body: JSON.stringify(body) }),
   runAutopilotNow: () => request<{ ok: boolean }>("/api/autopilot/run-now", auth, { method: "POST" }),
@@ -407,10 +441,11 @@ const httpApi = (auth: ApiAuth) => ({
   startRun: (briefId: string) => request<{ run_id: string }>(`/api/briefs/${briefId}/runs`, auth, { method: "POST" }),
   approvals: () => request<ApprovalItem[]>("/api/approvals", auth),
   activity: (itemId: string) => request<ActivityEvent[]>(`/api/items/${itemId}/activity`, auth),
-  decide: (id: string, decision: Decision, notes = "") =>
+  /** `lesson`: what the person typed, for the page brain (not the rules-check text added to `notes`). */
+  decide: (id: string, decision: Decision, notes = "", lesson = "") =>
     request<{ ok: boolean }>(`/api/items/${id}/decision`, auth, {
       method: "POST",
-      body: JSON.stringify({ decision, notes }),
+      body: JSON.stringify({ decision, notes, lesson }),
     }),
   accounts: () => request<SocialAccount[]>("/api/accounts", auth),
   me: () => request<{ user_id: string; is_admin: boolean }>("/api/me", auth),

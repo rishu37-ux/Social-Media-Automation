@@ -108,6 +108,18 @@ Browser में `https://mystudio.duckdns.org` खोलें। **जो प
 - **Agents & workflow → Autopilot चालू करें:** अब agents हर 30 मिनट में खुद नई पोस्टें बनवाते हैं, fail हुई
   पोस्ट दोबारा भेजते हैं और नतीजों से सीखते हैं।
 
+## Clipper और Carousel
+
+- **Clipper** (बाएँ menu में): अपने लंबे वीडियो या live stream का link दें, या फ़ाइल upload करें। AI सबसे अच्छे
+  15–60 सेकंड के पल चुनकर captions वाले खड़े reels बनाता है, और हर reel Approvals में आपका इंतज़ार करती है।
+  - सिर्फ़ अपना content या जिसके अधिकार आपके पास हों।
+  - YouTube कभी-कभी server से download रोक देता है। तब वीडियो अपने computer पर download करके **Upload a file**
+    से डालें।
+  - जिस वीडियो में subtitles नहीं हैं, उसके लिए पहली बार speech-recognition model (~500 MB) internet से download
+    होता है।
+- **Carousel:** Brief में "Carousels" चुनें (Instagram/Facebook)। 5–8 slides वाली पोस्ट बनती है, जो लोग सबसे
+  ज़्यादा save और share करते हैं।
+
 ## रोज़ का काम (5–10 मिनट)
 
 1. **Approvals:** बनी पोस्टें देखें → Approve, या बदलाव माँगें। (शुरू के 1–2 हफ़्ते "Publish without review"

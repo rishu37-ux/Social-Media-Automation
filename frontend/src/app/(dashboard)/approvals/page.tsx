@@ -14,8 +14,8 @@ export default function ApprovalsPage() {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["approvals", session.workspaceId], queryFn: client.approvals, refetchInterval: DEMO ? 2_000 : 15_000 });
   const decide = useMutation({
-    mutationFn: ({ id, decision, notes }: { id: string; decision: Decision; notes?: string }) =>
-      client.decide(id, decision, notes),
+    mutationFn: ({ id, decision, notes, lesson }: { id: string; decision: Decision; notes?: string; lesson?: string }) =>
+      client.decide(id, decision, notes, lesson),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["approvals", session.workspaceId] });
       qc.invalidateQueries({ queryKey: ["runs", session.workspaceId] });
@@ -47,7 +47,7 @@ export default function ApprovalsPage() {
       <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         {data?.map((item) => (
           <ApprovalCard key={item.id} item={item} busy={decide.isPending} canEdit={session.workspace.role !== "viewer"}
-            onDecide={(decision, notes) => decide.mutate({ id: item.id, decision, notes })} />
+            onDecide={(decision, notes, lesson) => decide.mutate({ id: item.id, decision, notes, lesson })} />
         ))}
       </div>
     </main>
@@ -57,7 +57,7 @@ export default function ApprovalsPage() {
 const PLATFORM_LABEL: Record<Platform, string> = { youtube: "YouTube", instagram: "Instagram", facebook: "Facebook" };
 
 function ApprovalCard({ item, busy: pending, canEdit, onDecide }: {
-  item: ApprovalItem; busy: boolean; canEdit: boolean; onDecide: (d: Decision, notes?: string) => void;
+  item: ApprovalItem; busy: boolean; canEdit: boolean; onDecide: (d: Decision, notes?: string, lesson?: string) => void;
 }) {
   const busy = pending || !canEdit;
   const [notes, setNotes] = useState("");
@@ -91,11 +91,11 @@ function ApprovalCard({ item, busy: pending, canEdit, onDecide }: {
           className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm text-white disabled:cursor-not-allowed disabled:opacity-40">
           Approve & schedule
         </button>
-        <button disabled={busy || !revisionNotes} onClick={() => onDecide("revise", revisionNotes)}
+        <button disabled={busy || !revisionNotes} onClick={() => onDecide("revise", revisionNotes, notes.trim())}
           className={`rounded-md border px-3 py-1.5 text-sm disabled:opacity-50 ${blocking.length ? "border-neutral-900 font-medium" : ""}`}>
           {blocking.length ? "Send back to fix" : "Request changes"}
         </button>
-        <button disabled={busy} onClick={() => onDecide("rejected")}
+        <button disabled={busy} onClick={() => onDecide("rejected", notes.trim(), notes.trim())}
           className="ml-auto rounded-md px-3 py-1.5 text-sm text-red-600">Reject</button>
       </div>
     </article>
@@ -143,7 +143,7 @@ function RulesPanel({ report }: { report: RulesReport | null }) {
   );
 }
 
-const ASPECT: Record<string, string> = { reel: "aspect-[9/16]", story: "aspect-[9/16]", photo: "aspect-[4/5]", video: "aspect-video" };
+const ASPECT: Record<string, string> = { reel: "aspect-[9/16]", story: "aspect-[9/16]", photo: "aspect-[4/5]", carousel: "aspect-[4/5]", video: "aspect-video" };
 
 /** What the post will look like: the rendered video or image, or the text post itself. */
 function Preview({ item }: { item: ApprovalItem }) {
@@ -155,6 +155,7 @@ function Preview({ item }: { item: ApprovalItem }) {
       </div>
     );
   }
+  if (item.format === "carousel") return <CarouselPreview item={item} />;
   if (item.preview_url && item.media_type === "video")
     return <video src={item.preview_url} controls playsInline className={`${aspect} w-full rounded-lg bg-black`} />;
   if (item.preview_url)
@@ -169,3 +170,29 @@ function Preview({ item }: { item: ApprovalItem }) {
     </div>
   );
 }
+
+/** Swipeable slides (rendered images, or the slide text in demo mode). */
+function CarouselPreview({ item }: { item: ApprovalItem }) {
+  const urls = item.preview_urls ?? [];
+  const slides = item.script?.slides ?? [];
+  const count = Math.max(urls.length, slides.length);
+  return (
+    <div>
+      <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1" aria-label={`Carousel, ${count} slides`}>
+        {Array.from({ length: count }, (_, i) => (
+          <div key={i} className="relative aspect-[4/5] w-[85%] shrink-0 snap-center overflow-hidden rounded-lg bg-ink">
+            {urls[i] ? <img src={urls[i]} alt={slides[i]?.headline ?? `Slide ${i + 1}`} className="h-full w-full object-cover" /> : (
+              <div className="flex h-full flex-col justify-center gap-2 p-5 text-white">
+                <p className="text-lg font-bold leading-tight">{slides[i]?.headline}</p>
+                <p className="text-sm text-white/80">{slides[i]?.body}</p>
+              </div>
+            )}
+            {!urls[i] && <span className="absolute bottom-2 right-2 rounded bg-black/50 px-1.5 text-xs text-white">{i + 1}/{count}</span>}
+          </div>
+        ))}
+      </div>
+      <p className="mt-1 text-xs text-neutral-500">Swipe to see all {count} slides</p>
+    </div>
+  );
+}
+

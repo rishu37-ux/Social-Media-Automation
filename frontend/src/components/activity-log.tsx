@@ -22,6 +22,7 @@ const PLATFORM: Record<string, string> = { facebook: "Facebook", instagram: "Ins
 const FORMAT: Record<string, [string, string]> = {
   reel: ["रील", "reel"], video: ["लंबा वीडियो", "long video"], photo: ["फ़ोटो पोस्ट", "photo post"],
   text: ["टेक्स्ट पोस्ट", "text post"], story: ["स्टोरी", "story"],
+  carousel: ["कैरोसेल", "carousel"],
 };
 const RULE: Record<string, [string, string]> = {
   engagement_bait_react: ["Like/React माँगना", "asking for likes"],
@@ -71,6 +72,7 @@ function describe(e: ActivityEvent, lang: Lang): string {
         return t(lang, `${Math.round(d.duration_s)} सेकंड का वीडियो बना` + (d.music ? `, म्यूज़िक के साथ (${d.music_license})` : ", सिर्फ़ आवाज़ के साथ"),
           `Rendered a ${Math.round(d.duration_s)}-second video` + (d.music ? ` with music (${d.music_license})` : " with the voiceover only"));
       if (d.media_type === "image") return t(lang, "फ़ोटो तैयार हुई", "Made the image");
+      if (d.media_type === "carousel") return t(lang, `${d.slides} slides तैयार हुईं`, `Made ${d.slides} carousel slides`);
       return t(lang, "टेक्स्ट पोस्ट: कुछ बनाना नहीं था", "Text post: nothing to render");
     case "review_requested":
       return d.blocked ? t(lang, "आपके review का इंतज़ार (समस्या ठीक होने तक approve नहीं हो सकता)", "Waiting for your review (can't be approved until fixed)")

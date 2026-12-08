@@ -28,8 +28,12 @@ def stub_repo(monkeypatch, auto_publish=False, saved=None, events=None):
         if saved is not None:
             saved.append(report)
 
-    for fn in ("save_script", "set_item_status", "save_asset"):
+    async def no_lessons(*a, **k):
+        return ""
+
+    for fn in ("save_script", "set_item_status", "save_asset", "reset_streak_for_block"):
         monkeypatch.setattr(G.repo, fn, noop)
+    monkeypatch.setattr(G.repo, "page_lessons", no_lessons)
     monkeypatch.setattr(G.repo, "channel_auto_publish", auto)
     monkeypatch.setattr(G.repo, "previous_post_texts", previous)
     monkeypatch.setattr(G.repo, "save_compliance", save_compliance)

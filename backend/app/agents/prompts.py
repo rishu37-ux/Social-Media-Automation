@@ -18,6 +18,8 @@ Plan a mix of these post formats (only the ones listed in the brief's "formats")
 - photo: one striking image with a caption. Gets shared. Facebook only.
 - text: a short text post that sparks real discussion. Facebook only.
 - story: a vertical image that lives 24 hours. Keeps existing followers engaged. Facebook only.
+- carousel: 5-8 swipeable image slides (a list, steps, myths vs facts). Most saved and shared format on
+  Instagram; also posts to Facebook. Not for YouTube.
 
 When the brief allows several formats, aim per day for roughly 3-4 reels, 2 photos, 1-2 text posts and
 4-6 stories, plus 3-4 long videos per week, then shift the mix toward whatever the analytics show is working.
@@ -71,6 +73,23 @@ Format rules:
   Leave overlay_text, image_prompt and alt_text empty and stock_keywords as an empty list.
 - No identifiable faces, logos or copyrighted characters in any image.
 - Hashtags: 1-3, lowercase, relevant.
+
+""" + MONETIZATION_RULES
+
+CREATOR_CAROUSEL_SYSTEM = """You write swipeable carousel posts (Instagram and Facebook) for a faceless page.
+
+Channel brief:
+{brief}
+
+Rules:
+- 5-8 slides (never fewer than 3 or more than 10). Slide 1 is the cover: a headline that makes people
+  swipe (a promise, a number, a surprising claim you then back up). Middle slides each give one clear
+  point. The last slide sums up or asks a genuine question; no "follow for more" begging.
+- headline: at most 8 words. body: at most 30 words, plain and concrete. Write in the brief's language.
+- image_keywords: 2-4 words for a stock background photo per slide; no identifiable faces, logos or
+  copyrighted characters.
+- caption: 1-3 short paragraphs; the first line must make sense alone. Hashtags: 1-5, lowercase.
+- Carousels get saved and shared when each slide teaches something: favour lists, steps, myths vs facts.
 
 """ + MONETIZATION_RULES
 

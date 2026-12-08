@@ -12,6 +12,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
 from sqlalchemy import select
 
+from app.agents.brain import prompt_lessons
 from app.agents.graph import CHECKPOINT_SERDE, build_item_graph, build_strategy_graph
 from app.agents.schemas import ChannelBrief, PostFormat
 from app.connectors.base import PublishRequest, get_connector
@@ -55,6 +56,8 @@ async def _start_run(run_id: str):
             await _analyst_notes(brief_row.workspace_id)) if x),
         "recent_titles": list(recent),
         "insights": await _analyst_insights(brief_row.workspace_id),
+        "lessons": prompt_lessons(brief_row.brain),
+        "network_topics": await _network_topics(brief_row.workspace_id, brief_row.id),
     }
     result = await _with_graph(build_strategy_graph, lambda g: g.ainvoke(
         state, {"configurable": {"thread_id": f"strategy-{run_id}"}}))
@@ -106,17 +109,35 @@ async def _run_item(item_id: str):
         snapshot = await graph.aget_state(config)
         if snapshot.next:  # resuming after a crash: continue from last checkpoint
             return await graph.ainvoke(None, config)
-        return await graph.ainvoke({
+        state = {
             "run_id": str(run.id),
             "content_item_id": item_id,
             "brief": ChannelBrief.model_validate(brief_row.brief),
             "idea": ContentIdea.model_validate(item.idea),
             "revisions": 0,
             "results": [],
-        }, config)
+        }
+        if _is_clip(item):  # already cut and rendered by the Clipper
+            from app.agents.schemas import RenderedAsset, VideoScript
+
+            state |= {"script": VideoScript.model_validate(item.script),
+                      "asset": RenderedAsset.model_validate(item.idea["clip"]["asset"])}
+        return await graph.ainvoke(state, config)
 
     await repo.set_item_status(item_id, "drafting")
-    await _finish(item_id, await _with_graph(build_item_graph, go))
+    await _finish(item_id, await _with_graph(_graph_for(item), go))
+
+
+def _is_clip(item) -> bool:
+    return (item.idea or {}).get("source") == "clip"
+
+
+def _graph_for(item):
+    if _is_clip(item):
+        from app.agents.clips import build_clip_graph
+
+        return build_clip_graph
+    return build_item_graph
 
 
 @celery.task
@@ -125,7 +146,9 @@ def resume_item(item_id: str, decision: str, notes: str = "", user_id: str | Non
     async def _go():
         config = {"configurable": {"thread_id": item_id}}
         await repo.set_item_status(item_id, {"approved": "publishing", "revise": "drafting"}.get(decision, "rejected"))
-        result = await _with_graph(build_item_graph, lambda g: g.ainvoke(
+        async with SessionLocal() as db:
+            item = await db.get(ContentItem, uuid.UUID(item_id))
+        result = await _with_graph(_graph_for(item), lambda g: g.ainvoke(
             Command(resume={"decision": decision, "notes": notes}), config))
         await _finish(item_id, result)
     asyncio.run(_go())
@@ -212,6 +235,19 @@ def sync_metrics():
 
 # ---------- Automation agents ----------
 
+async def _network_topics(workspace_id, brief_id, days: int = 7) -> list[str]:
+    """Central brain: titles other pages of this workspace planned in the last week."""
+    from datetime import timedelta
+
+    since = datetime.now(UTC) - timedelta(days=days)
+    async with SessionLocal() as db:
+        rows = (await db.execute(
+            select(ContentItem.idea["working_title"].astext).join(AgentRun).join(ChannelBriefRow)
+            .where(ChannelBriefRow.workspace_id == workspace_id, ChannelBriefRow.id != brief_id,
+                   AgentRun.created_at >= since).limit(40))).scalars().all()
+    return list(rows)
+
+
 async def _analyst_insights(workspace_id) -> dict | None:
     from app.db.models import AutopilotSettings
 
@@ -290,4 +326,129 @@ def music_starter_pack(per_mood: int = 2, user_id: str | None = None):
     except Exception as exc:
         status({"state": "failed", "error": str(exc)[:300]})
         raise
+
+
+# ---------- Clipper ----------
+
+@celery.task
+def make_clips(job_id: str):
+    """Cut reels from a long video or live stream (pipeline/clipper.py); each clip waits for approval."""
+    asyncio.run(_make_clips(job_id))
+
+
+async def _make_clips(job_id: str):
+    import os
+    import tempfile
+    from pathlib import Path
+
+    from app.agents import playbook
+    from app.agents.schemas import ContentIdea, RenderedAsset, Scene, VideoScript
+    from app.automation.common import log as agent_log
+    from app.db.models import ClipJob
+    from app.pipeline import clipper
+    from app.pipeline.composer import make_thumbnail
+    from app.pipeline.storage import download_to, upload_file
+
+    async with SessionLocal() as db:
+        job = await db.get(ClipJob, uuid.UUID(job_id))
+        brief_row = await db.get(ChannelBriefRow, job.brief_id)
+    ws = job.workspace_id
+
+    async def update(**fields):
+        async with SessionLocal() as db:
+            row = await db.get(ClipJob, uuid.UUID(job_id))
+            for k, v in fields.items():
+                setattr(row, k, v)
+            await db.commit()
+
+    try:
+        brief = ChannelBrief.model_validate(brief_row.brief)
+        with tempfile.TemporaryDirectory(prefix="clips_") as tmp:
+            work = Path(tmp)
+            if job.source_key:
+                await update(status="fetching", progress="Reading your uploaded video")
+                local = await asyncio.to_thread(download_to, job.source_key, str(work / "upload"))
+                src = await asyncio.to_thread(clipper.local_source, local, job.source_title or "your video",
+                                              job.max_minutes, work)
+            else:
+                await update(status="fetching", progress=f"Reading the video (up to {job.max_minutes} min; a live "
+                                                          f"stream is recorded for {job.max_minutes} min from now)")
+                src = await asyncio.to_thread(clipper.fetch_source, job.source_url, work, job.max_minutes)
+            await update(source_title=src.title[:300])
+            if src.duration_s < 20:
+                raise ValueError("The video is shorter than 20 seconds")
+
+            await update(status="transcribing", progress="Getting the words and their timings"
+                         + (" from the video's subtitles" if src.words else " with speech recognition"))
+            words = await asyncio.to_thread(clipper.transcribe, src, os.getenv("CLIP_WHISPER_MODEL", "small"))
+            if not words:
+                raise ValueError("No speech found in the video, so there is nothing to cut clips from")
+
+            await update(status="picking", progress="Finding the best moments")
+            picks = await clipper.pick_moments(words, src.duration_s, brief.model_dump_json(indent=2),
+                                               prompt_lessons(brief_row.brain), job.max_clips)
+            if not picks:
+                raise ValueError("No 15-60 second moment with a strong start was found")
+
+            async with SessionLocal() as db:
+                run = AgentRun(brief_id=brief_row.id, status="producing",
+                               plan={"strategy_notes": f"Clips from “{src.title}”", "ideas": []})
+                db.add(run)
+                await db.commit()
+            ideas = [ContentIdea(working_title=p.title, format="reel", hook=p.hook, angle=p.why, why_now=p.why,
+                                 target_platforms=brief.platforms, suggested_publish_at=datetime.now(UTC))
+                     for p in picks]
+            playbook.schedule_ideas(ideas, brief.timezone, insights=await _analyst_insights(ws))
+
+            made = []
+            for i, (pick, idea) in enumerate(zip(picks, ideas)):
+                await update(status="rendering", run_id=run.id, progress=f"Making clip {i + 1} of {len(picks)}")
+                async with SessionLocal() as db:
+                    item = ContentItem(run_id=run.id, format="reel", status="rendering",
+                                       idea=idea.model_dump(mode="json") | {"source": "clip"})
+                    db.add(item)
+                    await db.commit()
+                out, thumb = work / f"clip_{i}.mp4", work / f"thumb_{i}.jpg"
+                duration = await asyncio.to_thread(clipper.render_clip, src.path, pick, words, str(out), work)
+                await asyncio.to_thread(make_thumbnail, str(out), pick.hook or pick.title, str(thumb))
+                key, thumb_key = f"renders/{item.id}/final.mp4", f"renders/{item.id}/thumb.jpg"
+                await asyncio.to_thread(upload_file, str(out), key, "video/mp4")
+                await asyncio.to_thread(upload_file, str(thumb), thumb_key, "image/jpeg")
+                spoken = " ".join(w.text for w in words if pick.start_s <= w.start < pick.end_s)
+                script = VideoScript(
+                    idea_title=pick.title, title=pick.title, description=pick.caption, hashtags=pick.hashtags,
+                    youtube_tags=[h.lstrip("#") for h in pick.hashtags], music_mood="calm",
+                    uses_realistic_synthetic_media=False,
+                    scenes=[Scene(voiceover=spoken, on_screen_text=pick.hook, visual_prompt="original footage",
+                                  stock_keywords=[], est_seconds=round(duration, 1))])
+                asset = RenderedAsset(media_type="video", media_s3_key=key, thumbnail_s3_key=thumb_key,
+                                      duration_s=duration)
+                async with SessionLocal() as db:
+                    row = await db.get(ContentItem, item.id)
+                    row.script = script.model_dump(mode="json")
+                    row.idea = row.idea | {"clip": {"start": pick.start_s, "end": pick.end_s, "score": pick.score,
+                                                    "source_title": src.title, "asset": asset.model_dump(mode="json")}}
+                    await db.commit()
+                await repo.save_asset(str(item.id), asset)
+                mm = lambda t: f"{int(t // 60)}:{int(t % 60):02d}"  # noqa: E731
+                await repo.log_event(item.id, "renderer", "clipped",
+                                     f"Cut a {duration:.0f}-second clip ({mm(pick.start_s)}-{mm(pick.end_s)}) from "
+                                     f"“{src.title}”: {pick.why}",
+                                     {"start": pick.start_s, "end": pick.end_s, "score": pick.score,
+                                      "source": src.title, "duration_s": duration})
+                run_item.delay(str(item.id))
+                made.append({"item_id": str(item.id), "title": pick.title, "start": pick.start_s,
+                             "end": pick.end_s, "score": pick.score})
+        await update(status="done", progress=f"{len(made)} clips are waiting for your approval",
+                     clips={"items": made})
+        await agent_log(ws, "clipper", "clips_ready", f"Cut {len(made)} clips from “{src.title}”; they are waiting "
+                        "for your approval.", {"job_id": job_id})
+    except Exception as exc:
+        log.exception("clip job %s failed", job_id)
+        message = str(exc) or type(exc).__name__
+        if "Sign in to confirm" in message or "not a bot" in message:
+            message = ("YouTube blocked the download from this server. Download the video yourself and upload "
+                       "the file here instead.")
+        await update(status="failed", error=message[:1000], progress=None)
+        await agent_log(ws, "clipper", "failed", f"Clipper couldn't finish: {message}"[:500], {"job_id": job_id})
 

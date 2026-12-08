@@ -21,8 +21,8 @@ const PLATFORMS: { id: Platform; name: string; color: string }[] = [
   { id: "youtube", name: "YouTube", color: "#257de0" },
 ];
 const FORMATS_FOR: Record<Platform, PostFormat[]> = {
-  facebook: ["reel", "photo", "text", "story", "video"],
-  instagram: ["reel"],
+  facebook: ["reel", "photo", "text", "story", "video", "carousel"],
+  instagram: ["reel", "carousel"],
   youtube: ["reel"],
 };
 const PLATFORM_KEY = "studio:start-platform";

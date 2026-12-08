@@ -954,3 +954,140 @@ def test_automation_agents():
         run(api.add_target(api.TargetIn(name="x", url="https://example.com"), viewer))
     run(api.delete_target(uuid.UUID(t["id"]), p))
     assert run(api.list_targets(p)) == []
+
+
+def test_earned_autopilot_and_page_brain():
+    from sqlalchemy import select
+
+    from app.agents.brain import AUTOPILOT_UNLOCK
+    from app.api.deps import Principal
+    from app.api.routes import briefs as briefs_api
+    from app.api.routes import runs as runs_api
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    uid = run(repo.get_or_create_user("user_brain"))
+    ws = uuid.UUID(run(repo.create_workspace(uid, "Brain ws"))["id"])
+    p = Principal(user_id=uid, clerk_user_id="u", session_id=None, workspace_id=ws, role="owner")
+
+    async def seed():
+        async with SessionLocal() as db:
+            brief = m.ChannelBriefRow(workspace_id=ws, brief={"niche": "Space"}, account_ids=[], auto_publish=True)
+            db.add(brief)
+            await db.flush()
+            ar = m.AgentRun(brief_id=brief.id)
+            db.add(ar)
+            await db.flush()
+            it = m.ContentItem(run_id=ar.id, idea={"working_title": "x"}, format="text", status="awaiting_approval")
+            db.add(it)
+            await db.commit()
+            return brief.id, str(it.id)
+    brief_id, item = run(seed())
+
+    for _ in range(AUTOPILOT_UNLOCK - 1):
+        run(runs_api._learn_from_decision(uuid.UUID(item), "approved", ""))
+    assert run(repo.channel_auto_publish(item)) is False             # not earned yet
+    run(runs_api._learn_from_decision(uuid.UUID(item), "approved", ""))
+    assert run(repo.channel_auto_publish(item)) is True              # 10 in a row: earned
+
+    run(runs_api._learn_from_decision(uuid.UUID(item), "revise", "Write the hook in Hindi"))
+    assert run(repo.channel_auto_publish(item)) is False             # change request: back to asking first
+    assert "- Write the hook in Hindi" in run(repo.page_lessons(item))
+
+    for _ in range(3):
+        run(runs_api._learn_from_decision(uuid.UUID(item), "approved", ""))
+    assert run(repo.reset_streak_for_block(item))["paused"] is False  # streak 3: not active, but reset
+    out = run(briefs_api.list_briefs(p))[0]
+    assert out["approval_streak"] == 0 and out["autopilot_unlock"] == AUTOPILOT_UNLOCK and not out["autopilot_active"]
+
+    added = run(briefs_api.add_page_lesson(brief_id, briefs_api.LessonIn(text="No political topics"), p))
+    texts = [x["text"] for x in added["lessons"]]
+    assert texts == ["Write the hook in Hindi", "No political topics"] and added["lessons"][1]["source"] == "you"
+    left = run(briefs_api.delete_page_lesson(brief_id, added["lessons"][0]["id"], p))
+    assert [x["text"] for x in left["lessons"]] == ["No political topics"]
+
+    async def kinds():
+        async with SessionLocal() as db:
+            return [e.kind for e in (await db.execute(select(m.AgentEvent).where(m.AgentEvent.workspace_id == ws)
+                                                      .order_by(m.AgentEvent.created_at))).scalars()]
+    assert run(kinds()) == ["unlocked", "learned", "paused"]
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg not installed")
+def test_clip_job_from_upload(monkeypatch, tmp_path):
+    import subprocess
+
+    from fastapi import HTTPException
+    from sqlalchemy import select
+
+    from app.api.deps import Principal
+    from app.api.routes import clips as clips_api
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+    from app.pipeline import clipper
+    from app.pipeline.tts import Word
+    from app.workers import tasks
+
+    s = __import__("app.core.config", fromlist=["get_settings"]).get_settings()
+    monkeypatch.setattr(s, "storage_backend", "local")
+    monkeypatch.setattr(s, "media_dir", str(tmp_path / "media"))
+    uid = run(repo.get_or_create_user("user_clips"))
+    ws = uuid.UUID(run(repo.create_workspace(uid, "Clips ws"))["id"])
+    p = Principal(user_id=uid, clerk_user_id="u", session_id=None, workspace_id=ws, role="owner")
+
+    async def seed():
+        async with SessionLocal() as db:
+            brief = m.ChannelBriefRow(workspace_id=ws, brief={"niche": "Talks", "audience": "a", "tone": "t",
+                                                              "platforms": ["facebook", "instagram"]}, account_ids=[])
+            db.add(brief)
+            await db.commit()
+            return brief.id
+    brief_id = run(seed())
+    src = tmp_path / "talk.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=30",
+                    "-f", "lavfi", "-i", "sine=frequency=300", "-t", "70", "-c:v", "libx264", "-c:a", "aac",
+                    "-shortest", str(src)], check=True)
+
+    queued, started = [], []
+    monkeypatch.setattr(tasks.make_clips, "delay", lambda job_id: queued.append(job_id))
+    monkeypatch.setattr(tasks.run_item, "delay", lambda item_id: started.append(item_id))
+
+    class Upload:
+        filename, content_type = "talk.mp4", "video/mp4"
+        file = open(src, "rb")
+    with pytest.raises(HTTPException):
+        run(clips_api.clip_upload(Upload, brief_id, 2, 10, False, p))   # rights not confirmed
+    job = run(clips_api.clip_upload(Upload, brief_id, 2, 10, True, p))
+    assert job["status"] == "queued" and job["uploaded"] and queued == [job["id"]]
+
+    words = [Word(f"w{i}", i * 0.5, i * 0.5 + 0.4) for i in range(130)]
+    monkeypatch.setattr(clipper, "transcribe", lambda source, model="small": words)
+
+    async def fake_call(*, system, user, schema, effort):
+        return clipper.ClipPlan(clips=[
+            clipper.ClipPick(start_s=2, end_s=22, title="First moment", hook="Watch this", caption="A clear point.",
+                             hashtags=["#talk"], why="Strong start", score=9),
+            clipper.ClipPick(start_s=30, end_s=55, title="Second moment", hook="Then this", caption="Another point.",
+                             hashtags=["#talk"], why="Payoff", score=7)])
+    monkeypatch.setattr(__import__("app.core.llm", fromlist=["x"]), "structured_call", fake_call)
+    run(tasks._make_clips(job["id"]))
+
+    done = run(clips_api.list_jobs(p))[0]
+    assert done["status"] == "done", done["error"]
+    assert [c["title"] for c in done["clips"]] == ["First moment", "Second moment"] and len(started) == 2
+
+    async def items():
+        async with SessionLocal() as db:
+            return (await db.execute(select(m.ContentItem).where(m.ContentItem.id.in_(
+                [uuid.UUID(i) for i in started])))).scalars().all()
+    rows = run(items())
+    assert all(r.idea["source"] == "clip" and r.script["title"] for r in rows)
+    asset = rows[0].idea["clip"]["asset"]
+    assert asset["media_type"] == "video" and (tmp_path / "media" / asset["media_s3_key"]).exists()
+    assert tasks._is_clip(rows[0])
+
+    with pytest.raises(HTTPException):
+        run(clips_api.clip_link(clips_api.ClipFromLink(brief_id=brief_id, url="https://youtube.com/watch?v=x",
+                                                       rights_confirmed=False), p))

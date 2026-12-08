@@ -88,6 +88,12 @@ class ChannelBriefRow(Base):
     brief: Mapped[dict]  # ChannelBrief JSON
     account_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(UUID(as_uuid=True)))
     auto_publish: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Earned autopilot: approvals in a row without changes; auto_publish only acts from AUTOPILOT_UNLOCK on,
+    # and any change request, rejection or rules block resets it to 0 (back to asking first).
+    approval_streak: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # This page's brain: lessons from your feedback, used by the Strategist and the Creator.
+    # {"lessons": [{"id", "text", "source": "feedback" | "you", "at"}]}
+    brain: Mapped[dict | None]
     # Soft delete: hidden and can't start runs, but its runs, videos and analytics are kept.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -276,5 +282,27 @@ class CrossPost(Base):
     publish_job_id: Mapped[uuid.UUID] = _fk("publish_jobs.id")
     social_account_id: Mapped[uuid.UUID] = _fk("social_accounts.id")
     remote_post_id: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClipJob(Base):
+    """One Clipper job: a long video or live stream turned into reels (pipeline/clipper.py)."""
+    __tablename__ = "clip_jobs"
+    __table_args__ = (Index("ix_clip_jobs_ws_time", "workspace_id", "created_at"),)
+    id: Mapped[uuid.UUID] = _id()
+    workspace_id: Mapped[uuid.UUID] = _fk("workspaces.id")
+    brief_id: Mapped[uuid.UUID] = _fk("channel_briefs.id")
+    run_id: Mapped[uuid.UUID | None] = _fk("agent_runs.id", ondelete="SET NULL")
+    source_url: Mapped[str | None] = mapped_column(String(1000))
+    source_key: Mapped[str | None] = mapped_column(String(300))  # uploaded file in media storage
+    source_title: Mapped[str | None] = mapped_column(String(300))
+    max_clips: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    max_minutes: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
+    # queued | fetching | transcribing | picking | rendering | done | failed
+    status: Mapped[str] = mapped_column(String(20), default="queued", server_default="queued")
+    progress: Mapped[str | None] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+    clips: Mapped[dict | None]  # {"items": [{"item_id", "title", "start", "end", "score"}]}
+    rights_confirmed_by: Mapped[uuid.UUID | None] = _fk("users.id", ondelete="SET NULL")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

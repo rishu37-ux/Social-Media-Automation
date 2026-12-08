@@ -171,6 +171,7 @@ async def _finish(item_id: str, result: dict):
 @celery.task
 def dispatch_due_posts():
     """Runs every minute (beat): claim due jobs and publish each on the publish queue."""
+    _beat("publish")
     for job_id in asyncio.run(repo.claim_due_jobs()):
         publish_queued_job.delay(str(job_id))
 
@@ -202,6 +203,10 @@ def publish_queued_job(self, job_id: str):
                                          f"Couldn't publish on {job.platform}: {message}"[:500],
                                          {"platform": job.platform, "error": message[:500]})
             asyncio.run(_fail(str(exc)))
+            from app.core.notify import alert
+
+            asyncio.run(alert(f"❌ A scheduled post couldn't be published after 3 tries: {str(exc)[:300]}",
+                              key=f"pubfail:{job_id}"))
             raise
         raise self.retry(exc=exc)
 
@@ -451,4 +456,73 @@ async def _make_clips(job_id: str):
                        "the file here instead.")
         await update(status="failed", error=message[:1000], progress=None)
         await agent_log(ws, "clipper", "failed", f"Clipper couldn't finish: {message}"[:500], {"job_id": job_id})
+
+
+# ---------- Health and alerts ----------
+
+def _beat(name: str) -> None:
+    """Record that this worker queue is alive (read by GET /api/health)."""
+    import time
+
+    import redis as sync_redis
+
+    try:
+        sync_redis.Redis.from_url(get_settings().redis_url).set(f"health:{name}", int(time.time()), ex=3600)
+    except Exception as exc:
+        log.warning("heartbeat %s not recorded: %s", name, exc)
+
+
+@celery.task
+def heartbeat(queue: str = "sync"):
+    _beat(queue)
+    if queue == "sync":
+        _beat("beat")  # only the scheduler sends this task, so it proves the scheduler runs too
+
+
+@celery.task
+def daily_digest():
+    """Every hour; sends the summary when it's the chosen local time (Alerts settings)."""
+    asyncio.run(_daily_digest())
+
+
+async def _daily_digest(force: bool = False) -> str | None:
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+
+    from sqlalchemy import func
+
+    from app.core import notify
+    from app.core.integrations import setting
+
+    when = setting("alert_digest_time")
+    if not notify.configured() or (not when and not force):
+        return None
+    tz = ZoneInfo(setting("alert_timezone") or "Asia/Kolkata")
+    local = datetime.now(tz)
+    if not force and local.strftime("%H") != (when or "09:00")[:2]:
+        return None
+    since = datetime.now(UTC) - timedelta(days=1)
+    async with SessionLocal() as db:
+        waiting = (await db.execute(select(func.count()).select_from(ContentItem)
+                                    .where(ContentItem.status == "awaiting_approval"))).scalar_one()
+        published = (await db.execute(select(func.count()).select_from(PublishJob).where(
+            PublishJob.status == "published", PublishJob.scheduled_for >= since))).scalar_one()
+        failed = (await db.execute(select(func.count()).select_from(PublishJob).where(
+            PublishJob.status == "error"))).scalar_one()
+        upcoming = (await db.execute(select(func.count()).select_from(PublishJob).where(
+            PublishJob.status.in_(("queued", "scheduled")), PublishJob.scheduled_for >= datetime.now(UTC),
+            PublishJob.scheduled_for < datetime.now(UTC) + timedelta(days=1)))).scalar_one()
+        reconnect = (await db.execute(select(func.count()).select_from(SocialAccount).where(
+            SocialAccount.status == "reauth_required"))).scalar_one()
+    lines = [f"☀️ Social Studio, {local:%d %b}",
+             f"• Published in the last 24 h: {published}",
+             f"• Going out in the next 24 h: {upcoming}",
+             f"• Waiting for your approval: {waiting}" + (" 👉 open Approvals" if waiting else "")]
+    if failed:
+        lines.append(f"• Failed posts to look at: {failed}")
+    if reconnect:
+        lines.append(f"• Accounts to reconnect: {reconnect}")
+    text = "\n".join(lines)
+    await notify.alert(text, key=None if force else f"digest:{local:%Y-%m-%d}")
+    return text
 

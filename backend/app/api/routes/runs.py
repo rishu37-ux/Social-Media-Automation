@@ -136,8 +136,18 @@ class Decision(BaseModel):
 @router.post("/items/{item_id}/decision", status_code=202)
 async def decide(item_id: uuid.UUID, body: Decision, p: Principal = Depends(current_principal)):
     require_editor(p)
+    await _decide(item_id, body, p)
+    return {"ok": True}
+
+
+async def _decide(item_id: uuid.UUID, body: Decision, p: Principal) -> None:
     async with SessionLocal() as db:
         item = await db.get(ContentItem, item_id)
+        if item is not None:
+            run = await db.get(AgentRun, item.run_id)
+            brief = await db.get(ChannelBriefRow, run.brief_id) if run else None
+            if brief is None or brief.workspace_id != p.workspace_id:
+                item = None
         if not item or item.status != "awaiting_approval":
             raise HTTPException(409, "item is not awaiting approval")
         blocking = [i for i in (item.compliance or {}).get("issues", []) if i.get("severity") == "block"]
@@ -154,7 +164,29 @@ async def decide(item_id: uuid.UUID, body: Decision, p: Principal = Depends(curr
                          {"decision": body.decision, "notes": body.notes}, user_id=p.user_id)
     await _learn_from_decision(item_id, body.decision, body.notes if body.lesson is None else body.lesson)
     resume_item.delay(str(item_id), body.decision, body.notes, str(p.user_id))
-    return {"ok": True}
+
+
+class BulkDecision(BaseModel):
+    item_ids: list[uuid.UUID]
+    decision: Literal["approved", "rejected"]
+    notes: str = ""
+
+
+@router.post("/approvals/bulk", status_code=202)
+async def decide_many(body: BulkDecision, p: Principal = Depends(current_principal)):
+    """Approve or reject several posts at once. Each is decided on its own; ones that can't be (blocked by the
+    rules check, already decided) are reported back and left as they are."""
+    require_editor(p)
+    if not body.item_ids or len(body.item_ids) > 100:
+        raise HTTPException(422, "Pick between 1 and 100 posts")
+    done, skipped = [], []
+    for item_id in dict.fromkeys(body.item_ids):
+        try:
+            await _decide(item_id, Decision(decision=body.decision, notes=body.notes, lesson=body.notes), p)
+            done.append(str(item_id))
+        except HTTPException as exc:
+            skipped.append({"item_id": str(item_id), "reason": str(exc.detail)})
+    return {"done": done, "skipped": skipped}
 
 
 async def _learn_from_decision(item_id: uuid.UUID, decision: str, notes: str) -> None:

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { AIModelSettings, VisualSettings, VoiceSettings } from "@/components/ai-settings";
+import { AIBudget, AIModelSettings, VisualSettings, VoiceSettings } from "@/components/ai-settings";
 import { Icon, type IconName } from "@/components/icons";
 import { api } from "@/lib/api";
 import { t, useLang } from "@/lib/i18n";
@@ -32,6 +32,7 @@ export default function AIPage() {
             sub={t(lang, "Claude, ChatGPT, Gemini या कोई और। कोई भी model चुनें या उसका नाम खुद लिखें।",
               "Claude, ChatGPT, Gemini or any other. Pick a model from the list or type its name.")}>
             <AIModelSettings />
+            <AIBudget />
           </Section>
           <Section id="voice" icon="mic" title={t(lang, "2. आवाज़", "2. Voice")}
             sub={t(lang, "वीडियो में बोलने वाली आवाज़। मुफ़्त आवाज़ें बिना चाबी के चलती हैं।", "The voice that narrates videos. Free voices need no key.")}>

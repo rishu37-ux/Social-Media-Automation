@@ -64,6 +64,10 @@ async def update_settings(body: SettingsUpdate, user: AuthUser = Depends(require
                 raise HTTPException(400, f"{BY_KEY[key].label}: not a valid value")
             if BY_KEY[key].options and value not in BY_KEY[key].options:
                 raise HTTPException(400, f"{BY_KEY[key].label}: choose one of {', '.join(BY_KEY[key].options)}")
+            if key == "ai_daily_call_limit" and not value.isdigit():
+                raise HTTPException(400, "Daily AI call limit: a whole number (blank for no limit)")
+            if key == "alert_digest_time" and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+                raise HTTPException(400, "Daily summary time: like 09:00")
             if key == "ai_base_url" and not re.fullmatch(r"https?://\S+", value):
                 raise HTTPException(400, "Base URL: start with http:// or https://")
             enc = encrypt_secret({"v": value})
@@ -209,7 +213,15 @@ async def _test_google() -> str:
     return "Saved. Google checks the secret when you connect a YouTube channel"
 
 
-TESTS = {"ai": _test_ai, "voice": _test_voice, "storage": _test_storage, "pexels": _test_pexels,
+async def _test_alerts() -> str:
+    from app.core import notify
+
+    await notify.send("✅ Social Studio alerts are working. You'll get failures, things waiting for you and a "
+                      "daily summary here.", raise_errors=True)
+    return "Test message sent. Check Telegram"
+
+
+TESTS = {"alerts": _test_alerts, "ai": _test_ai, "voice": _test_voice, "storage": _test_storage, "pexels": _test_pexels,
          "pixabay": _test_pixabay, "meta": _test_meta, "google": _test_google}
 
 

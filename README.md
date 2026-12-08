@@ -155,6 +155,22 @@ keys (encrypted; each with a **Test connection** button). The **Music** page man
 bootstrap settings stay in `.env`: `DATABASE_URL`, `CHECKPOINT_DB_URL`, `REDIS_URL`, `TOKEN_ENCRYPTION_KEY`,
 `PUBLIC_BASE_URL`, `FRONTEND_URL` and the Clerk keys. Values in `.env` still work as fallbacks.
 
+## Running it day to day
+
+* **Content calendar** (`/calendar`): the week's scheduled, published, failed and waiting posts by day and time.
+* **Bulk approvals**: tick several posts on Approvals and approve or reject them together. Posts the rules check
+  blocked can't be picked; each post is still decided (and learned from) on its own (`POST /api/approvals/bulk`).
+* **System health** (`/health`, `GET /api/health`): database, Redis, each worker queue and the scheduler (from
+  heartbeats they write every minute or two), queue backlog, AI usage, disk space, failed posts and accounts
+  that need reconnecting, each with what to do about it.
+* **Telegram alerts** (free; set up on the System health page): publish failures, clips ready or failed,
+  autopilot paused or unlocked, accounts to reconnect, an AI budget hold, and an optional daily summary at a
+  local time you choose. The same problem alerts at most once in 6 hours (`core/notify.py`).
+* **Daily AI limit** (AI page): calls are counted per UTC day in Redis (`core/usage.py`). Autopilot stops
+  starting runs at 80% of the limit; every AI call stops at 100%. Blank means no limit.
+* **Installable on a phone**: the dashboard has a web app manifest and icons, so "Add to Home screen" opens it
+  full screen like an app.
+
 ## Optional: sign in with Clerk (AUTH_MODE=clerk)
 
 1. Create a Clerk application; copy the keys into `frontend/.env.local` (see `frontend/.env.local.example`).

@@ -55,6 +55,9 @@ async def structured_call(
     effort: Effort = "medium",
     max_tokens: int = 16000,
 ) -> T:
+    from app.core import usage
+
+    await usage.check_budget()
     cfg = current_ai()
     if cfg.provider.id == "anthropic":
         return await _anthropic_call(cfg, system, user, schema, effort, max_tokens)
@@ -73,6 +76,10 @@ async def _anthropic_call(cfg: AIConfig, system: str, user: str, schema: type[T]
         messages=[{"role": "user", "content": user}],
         output_format=schema,
     )
+    from app.core import usage
+
+    u = getattr(response, "usage", None)
+    await usage.record((getattr(u, "input_tokens", 0) or 0) + (getattr(u, "output_tokens", 0) or 0))
     if response.stop_reason == "refusal":
         raise LLMRefusal(str(response.stop_details))
     if response.stop_reason == "max_tokens" or response.parsed_output is None:
@@ -135,6 +142,10 @@ async def _compatible_call(cfg: AIConfig, system: str, user: str, schema: type[T
                 mode_i += 1
                 continue
             raise
+        from app.core import usage
+
+        u = getattr(resp, "usage", None)
+        await usage.record(getattr(u, "total_tokens", 0) or 0)
         choice = resp.choices[0]
         if getattr(choice.message, "refusal", None):
             raise LLMRefusal(choice.message.refusal)

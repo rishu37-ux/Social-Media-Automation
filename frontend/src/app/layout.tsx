@@ -1,5 +1,5 @@
 import { ClerkProvider, UserButton } from "@clerk/nextjs";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { AppShell } from "@/components/app-shell";
 import { LocalAuthGate, LocalUserMenu } from "@/components/local-auth-gate";
 import { AUTH_MODE, LocalAuthProvider } from "@/lib/auth";
@@ -7,7 +7,15 @@ import { DEMO } from "@/lib/demo-flag";
 import "./globals.css";
 import { Providers } from "./providers";
 
-export const metadata: Metadata = { title: "Social Studio", description: "AI content studio for Facebook, Instagram and YouTube" };
+export const metadata: Metadata = {
+  title: "Social Studio",
+  description: "AI content studio for Facebook, Instagram and YouTube",
+  // Installable on a phone's home screen ("Add to Home screen"); opens full screen like an app.
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "Studio", statusBarStyle: "black-translucent" },
+  icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
+};
+export const viewport: Viewport = { themeColor: "#2a0a10" };
 
 function Html({ children }: { children: React.ReactNode }) {
   return (

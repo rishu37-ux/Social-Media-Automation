@@ -20,12 +20,18 @@ celery.conf.update(
         "app.workers.tasks.automation_now": {"queue": "sync"},
         "app.workers.tasks.music_starter_pack": {"queue": "sync"},
         "app.workers.tasks.make_clips": {"queue": "agents"},
+        "app.workers.tasks.heartbeat": {"queue": "sync"},
+        "app.workers.tasks.daily_digest": {"queue": "sync"},
     },
     beat_schedule={
         "dispatch-due-posts": {"task": "app.workers.tasks.dispatch_due_posts", "schedule": 60.0},
         "sync-metrics": {"task": "app.workers.tasks.sync_metrics", "schedule": crontab(minute=17, hour="*/3")},
         # Automation agents (app/automation/)
         "autopilot": {"task": "app.workers.tasks.autopilot_all", "schedule": crontab(minute="*/30")},
+        "heartbeat-sync": {"task": "app.workers.tasks.heartbeat", "schedule": 60.0, "args": ("sync",)},
+        "heartbeat-agents": {"task": "app.workers.tasks.heartbeat", "schedule": 120.0, "args": ("agents",),
+                             "options": {"queue": "agents"}},
+        "daily-digest": {"task": "app.workers.tasks.daily_digest", "schedule": crontab(minute=0)},
         "analyst-distributor": {"task": "app.workers.tasks.grow_all", "schedule": crontab(minute=41, hour="*/6")},
     },
     timezone="UTC",

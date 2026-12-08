@@ -2,6 +2,9 @@
 // state resets on page reload. Statuses follow the real item graph:
 // drafting (Creator) -> rendering -> awaiting_approval -> publishing -> done.
 import type {
+  BulkResult,
+  CalendarEntry,
+  HealthCheck,
   ActivityEvent,
   Actor,
   AgentRun,
@@ -304,7 +307,8 @@ const SETTING_GROUPS: [string, string, DemoField[]][] = [
     ["anthropic_api_key", "Claude (Anthropic) key", true, "sk-ant-…"], ["openai_api_key", "OpenAI key", true, "sk-…"],
     ["gemini_api_key", "Gemini key", true, "AIza…"], ["groq_api_key", "Groq key", true, "gsk_…"],
     ["openrouter_api_key", "OpenRouter key", true, "sk-or-…"], ["deepseek_api_key", "DeepSeek key", true, "sk-…"],
-    ["mistral_api_key", "Mistral key", true], ["custom_ai_api_key", "Custom API key", true]]],
+    ["mistral_api_key", "Mistral key", true], ["custom_ai_api_key", "Custom API key", true],
+    ["ai_daily_call_limit", "Daily AI call limit", false, "Blank: no limit"]]],
   ["voice", "Voice (voiceover for videos)", [
     ["voice_provider", "Voice", false, "auto", ["auto", "edge", "piper", "elevenlabs", "openai"]],
     ["voice_name", "Voice name", false, "Blank: a default voice for the post's language"],
@@ -318,6 +322,11 @@ const SETTING_GROUPS: [string, string, DemoField[]][] = [
   ["meta", "Meta app (Facebook and Instagram)", [["meta_app_id", "App ID", false], ["meta_app_secret", "App secret", true]]],
   ["google", "Google (YouTube)", [
     ["google_client_id", "OAuth client ID", false, "….apps.googleusercontent.com"], ["google_client_secret", "OAuth client secret", true]]],
+  ["alerts", "Alerts on your phone (Telegram, free)", [
+    ["telegram_bot_token", "Telegram bot token", true, "123456:ABC… from @BotFather"],
+    ["telegram_chat_id", "Your chat id", false, "From @userinfobot, e.g. 123456789"],
+    ["alert_digest_time", "Daily summary at", false, "09:00 (blank: off)"],
+    ["alert_timezone", "Time zone", false, "Asia/Kolkata"]]],
 ];
 export const DEMO_AI_PROVIDERS: AIProviderInfo[] = [
   { id: "anthropic", name: "Claude (Anthropic)", key_field: "anthropic_api_key", default_model: "claude-opus-5-5", needs_base_url: false, free: "", keys_url: "https://console.anthropic.com/settings/keys" },
@@ -556,6 +565,51 @@ function agentFeed(now: number): AgentFeedItem[] {
 }
 
 export const demoApi: StudioApi = {
+  health: async () => {
+    const tg = demoSettings.has("telegram_bot_token") && demoSettings.has("telegram_chat_id");
+    const checks: HealthCheck[] = [
+      { id: "db", label: "Database", status: "ok", detail: "Reachable", fix: null },
+      { id: "redis", label: "Task queue (Redis)", status: "ok", detail: "Reachable", fix: null },
+      { id: "worker_beat", label: "Scheduler (timed jobs)", status: "ok", detail: "Last seen just now", fix: null },
+      { id: "worker_sync", label: "Background worker", status: "ok", detail: "Last seen just now", fix: null },
+      { id: "worker_agents", label: "AI agents worker", status: "ok", detail: "Last seen 1 min ago", fix: null },
+      { id: "worker_publish", label: "Posting worker", status: "ok", detail: "Last seen just now", fix: null },
+      { id: "queues", label: "Waiting tasks", status: "ok", detail: "agents: 1, publish: 0, sync: 0", fix: null },
+      { id: "ai", label: "AI", status: "ok", detail: "anthropic: 37 of 300 calls today, 412,880 tokens", fix: null },
+      { id: "disk", label: "Disk space", status: "ok", detail: "61.4 GB free (77%)", fix: null },
+      { id: "accounts", label: "Connected accounts", status: "ok", detail: "3 connected", fix: null },
+      { id: "posting", label: "Posting", status: "warn", detail: "1 failed post(s)", fix: "See Runs for the reason; Autopilot retries once by itself" },
+      { id: "alerts", label: "Phone alerts", status: tg ? "ok" : "warn", detail: tg ? "Telegram is set up" : "Not set up",
+        fix: tg ? null : "Set up free Telegram alerts below" },
+    ];
+    return wait({ status: "warn" as const, checks, checked_at: new Date().toISOString() });
+  },
+  calendar: async (start: string, days = 7) => {
+    const from = Date.parse(start), to = from + days * DAY;
+    const entries: CalendarEntry[] = [];
+    for (const r of await demoApi.runs()) for (const i of r.items) {
+      for (const j of i.publish) {
+        const at = j.scheduled_for ? Date.parse(j.scheduled_for) : NaN;
+        if (at >= from && at < to) entries.push({ id: `${i.id}-${j.platform}`, item_id: i.id, title: i.title, format: i.format,
+          platform: j.platform, at: new Date(at).toISOString(), status: j.status, permalink: j.permalink });
+      }
+      const at = i.publish_at ? Date.parse(i.publish_at) : NaN;
+      if (i.status === "awaiting_approval" && at >= from && at < to)
+        entries.push({ id: `w-${i.id}`, item_id: i.id, title: i.title, format: i.format, platform: null,
+          at: new Date(at).toISOString(), status: "awaiting_approval", permalink: null });
+    }
+    return wait({ entries: entries.sort((a, b) => a.at.localeCompare(b.at)) });
+  },
+  aiUsage: () => wait({ calls: 37, tokens: 412_880, limit: Number(demoSettings.get("ai_daily_call_limit")?.[0] || 0),
+    day: new Date().toISOString().slice(0, 10) }),
+  decideMany: async (ids: string[], decision: "approved" | "rejected", notes = "") => {
+    const out: BulkResult = { done: [], skipped: [] };
+    for (const id of ids) {
+      try { await demoApi.decide(id, decision, notes); out.done.push(id); }
+      catch (e) { out.skipped.push({ item_id: id, reason: (e as Error).message }); }
+    }
+    return out;
+  },
   myWorkspaces: () => wait([DEMO_WORKSPACE]),
   createWorkspace: () => wait(DEMO_WORKSPACE),
 
@@ -887,6 +941,10 @@ export const demoApi: StudioApi = {
     }
     const fields = SETTING_GROUPS.find(([g]) => g === group)?.[2] ?? [];
     const missing = fields.filter(([key, , secret]) => secret && !demoSettings.has(key));
+    if (group === "alerts" && !missing.length && !demoSettings.has("telegram_chat_id"))
+      return wait({ ok: false, message: "Add the bot token and your chat id first" });
+    if (group === "alerts" && !missing.length)
+      return wait({ ok: true, message: "Sent a test message to your Telegram (demo: nothing was sent)" });
     return wait(missing.length
       ? { ok: false, message: `No ${missing.map(([, label]) => label).join(" or ")} saved` }
       : { ok: true, message: "Works (demo: no real request was made)" });

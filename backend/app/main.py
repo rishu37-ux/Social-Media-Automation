@@ -14,6 +14,7 @@ from app.api.routes import (
     platforms,
     runs,
     settings,
+    system,
     webhooks,
     workspaces,
 )
@@ -43,6 +44,7 @@ def create_app() -> FastAPI:
     app.include_router(analytics.router)
     app.include_router(workspaces.router)
     app.include_router(webhooks.router)
+    app.include_router(system.router)
 
     @app.get("/healthz")
     async def healthz():

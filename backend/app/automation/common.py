@@ -17,10 +17,23 @@ async def settings_for(db, workspace_id: uuid.UUID) -> AutopilotSettings:
     return st
 
 
+# Agent events worth a phone alert (Settings > Alerts), with an emoji for each.
+ALERT_KINDS = {
+    ("autopilot", "paused"): "⏸️", ("autopilot", "unlocked"): "🚀", ("autopilot", "needs_reconnect"): "🔌",
+    ("autopilot", "budget"): "💸", ("clipper", "clips_ready"): "✂️", ("clipper", "failed"): "⚠️",
+}
+
+
 async def log(workspace_id: uuid.UUID, agent: str, kind: str, message: str, data: dict | None = None) -> None:
     async with SessionLocal() as db:
         db.add(AgentEvent(workspace_id=workspace_id, agent=agent, kind=kind, message=message, data=data))
         await db.commit()
+    emoji = ALERT_KINDS.get((agent, kind))
+    if emoji:
+        from app.core.notify import alert
+
+        key = (data or {}).get("key") or (data or {}).get("job_id")
+        await alert(f"{emoji} {message}", key=f"{agent}:{kind}:{key}" if key else None)
 
 
 async def logged_since(db, workspace_id: uuid.UUID, kind: str, since: datetime | None = None,

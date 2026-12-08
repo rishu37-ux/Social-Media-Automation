@@ -120,10 +120,21 @@ Browser में `https://mystudio.duckdns.org` खोलें। **जो प
 - **Carousel:** Brief में "Carousels" चुनें (Instagram/Facebook)। 5–8 slides वाली पोस्ट बनती है, जो लोग सबसे
   ज़्यादा save और share करते हैं।
 
+## फ़ोन पर alerts और app (मुफ़्त)
+
+- **Telegram alerts:** **System health** पेज पर नीचे दिए 3 कदम करें (@BotFather से bot, उसे Start, @userinfobot से
+  chat id)। फिर "Save and send a test message" दबाएँ। पोस्ट fail होने, clips तैयार होने, autopilot रुकने/चालू होने
+  और account reconnect की ज़रूरत पर तुरंत message आएगा, और चुने हुए समय पर रोज़ का summary।
+- **फ़ोन पर app की तरह:** फ़ोन के Chrome में portal खोलें → ⋮ menu → **Add to Home screen** (iPhone: Safari →
+  Share → Add to Home Screen)। Icon बन जाएगा और portal पूरी screen पर app जैसा खुलेगा।
+- **AI का रोज़ का बजट:** **AI, voice & video** पेज पर "Daily AI limit" भरें (जैसे 300)। 80% पर Autopilot नई runs
+  रोकता है, 100% पर हर AI call रुकती है; आधी रात (UTC) को फिर शुरू। मुफ़्त tier वालों के लिए ज़रूरी।
+
 ## रोज़ का काम (5–10 मिनट)
 
-1. **Approvals:** बनी पोस्टें देखें → Approve, या बदलाव माँगें। (शुरू के 1–2 हफ़्ते "Publish without review"
-   बंद रखें।)
+1. **Approvals:** बनी पोस्टें देखें → Approve, या बदलाव माँगें। कई पोस्टें एक साथ चुनकर approve/reject भी कर सकते
+   हैं। (शुरू के 1–2 हफ़्ते "Publish without review" बंद रखें।)
+   **Content calendar** में पूरे हफ़्ते की पोस्टें दिन और समय के हिसाब से दिखती हैं।
 2. **Share kit:** अपने groups में एक क्लिक से share करें।
 3. **Dashboard / Funnels / Best times:** देखें क्या चल रहा है।
 
@@ -155,7 +166,8 @@ git pull && ./start.sh
 
 ## कुछ गड़बड़ हो तो
 
-सारी services की हालत देखें:
+सबसे पहले portal का **System health** पेज खोलें: database, workers, scheduler, AI, disk और accounts की हालत
+और हर समस्या का हल वहीं लिखा होता है। Server पर services की हालत:
 
 ```bash
 docker compose ps

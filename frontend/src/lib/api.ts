@@ -392,9 +392,30 @@ export interface ClipJob {
   created_at: string;
 }
 
+export interface HealthCheck { id: string; label: string; status: "ok" | "warn" | "error"; detail: string; fix: string | null }
+export interface Health { status: "ok" | "warn" | "error"; checks: HealthCheck[]; checked_at: string }
+export interface CalendarEntry {
+  id: string;
+  item_id: string;
+  title: string;
+  format: PostFormat;
+  platform: Platform | null;
+  at: string;
+  status: "awaiting_approval" | "pending" | "queued" | "publishing" | "scheduled" | "published" | "error";
+  permalink: string | null;
+}
+export interface AIUsage { calls: number; tokens: number; limit: number; day: string }
+export interface BulkResult { done: string[]; skipped: { item_id: string; reason: string }[] }
+
 export interface TeamMember { id: string; email: string; is_admin: boolean; created_at: string }
 
 const httpApi = (auth: ApiAuth) => ({
+  health: () => request<Health>("/api/health", auth),
+  calendar: (start: string, days = 7) =>
+    request<{ entries: CalendarEntry[] }>(`/api/calendar?start=${encodeURIComponent(start)}&days=${days}`, auth),
+  aiUsage: () => request<AIUsage>("/api/ai/usage", auth),
+  decideMany: (item_ids: string[], decision: "approved" | "rejected", notes = "") =>
+    request<BulkResult>("/api/approvals/bulk", auth, { method: "POST", body: JSON.stringify({ item_ids, decision, notes }) }),
   teamMembers: () => request<TeamMember[]>("/api/auth/users", auth),
   clipJobs: () => request<ClipJob[]>("/api/clips", auth),
   clipLink: (body: { brief_id: string; url: string; max_clips: number; max_minutes: number; rights_confirmed: boolean }) =>

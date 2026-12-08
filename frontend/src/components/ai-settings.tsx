@@ -57,6 +57,56 @@ function Badge({ tone, children }: { tone: "free" | "paid" | "on" | "saved"; chi
   return <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${cls}`}>{children}</span>;
 }
 
+// ---------------- Daily AI budget ----------------
+
+/** Today's AI calls and an optional daily cap (Autopilot holds back at 80%, every AI call stops at 100%). */
+export function AIBudget() {
+  const session = useStudioSession();
+  const client = api(session);
+  const qc = useQueryClient();
+  const [lang] = useLang();
+  const settings = useSettings();
+  const usage = useQuery({ queryKey: ["ai-usage"], queryFn: client.aiUsage, refetchInterval: 60_000 });
+  const saved = valueOf(settings.data, "ai_daily_call_limit") ?? "";
+  const [value, setValue] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () => client.saveSettings({ ai_daily_call_limit: (value ?? "").trim() || null }),
+    onSuccess: () => { setValue(null); qc.invalidateQueries({ queryKey: ["settings"] }); qc.invalidateQueries({ queryKey: ["ai-usage"] }); },
+  });
+  const u = usage.data;
+  const share = u?.limit ? Math.min(1, u.calls / u.limit) : 0;
+  return (
+    <div className="mt-5 rounded-xl border border-neutral-200 bg-white p-4">
+      <p className="font-medium text-ink">{t(lang, "रोज़ की AI सीमा", "Daily AI limit")}</p>
+      <p className="text-xs text-neutral-500">
+        {t(lang, "ताकि मुफ़्त tier ख़त्म न हो या बिल न बढ़े। 80% पर Autopilot नई runs रोक देता है; 100% पर हर AI call रुकती है। आधी रात (UTC) को फिर शुरू।",
+          "So a free tier doesn't run out or a bill doesn't run away. At 80% Autopilot stops starting runs; at 100% every AI call stops until midnight UTC.")}
+      </p>
+      {u && (
+        <div className="mt-3">
+          <p className="text-sm text-neutral-700">
+            {t(lang, "आज", "Today")}: <b>{u.calls}</b>{u.limit ? ` / ${u.limit}` : ""} {t(lang, "calls", "calls")} · {u.tokens.toLocaleString()} tokens
+          </p>
+          {u.limit > 0 && (
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-neutral-100" role="progressbar" aria-valuenow={u.calls} aria-valuemax={u.limit}>
+              <div className={`h-full ${share >= 1 ? "bg-brand-600" : share >= 0.8 ? "bg-gold-500" : "bg-emerald-500"}`} style={{ width: `${share * 100}%` }} />
+            </div>
+          )}
+        </div>
+      )}
+      <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <label className="flex flex-col gap-1 text-sm">
+          <span>{t(lang, "रोज़ ज़्यादा से ज़्यादा calls (खाली = कोई सीमा नहीं)", "Max calls a day (blank = no limit)")}</span>
+          <input className="input w-48" inputMode="numeric" pattern="[0-9]*" value={value ?? saved}
+            onChange={(e) => setValue(e.target.value)} placeholder={t(lang, "जैसे 300", "e.g. 300")} />
+        </label>
+        <button type="submit" className="btn-outline" disabled={value === null || save.isPending}>{t(lang, "सेव करें", "Save")}</button>
+        {save.error && <span className="text-sm text-red-700">{(save.error as Error).message}</span>}
+      </form>
+    </div>
+  );
+}
+
 // ---------------- AI model ----------------
 
 const AI_BLURB: Record<string, [string, string]> = {

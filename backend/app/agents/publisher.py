@@ -115,6 +115,10 @@ async def publish_node(state: ItemState) -> dict:
             await repo.log_event(item_id, "platform", "publish_failed",
                                  f"Couldn't publish on {post.platform.value}: {exc}"[:500],
                                  {"platform": post.platform.value, "error": str(exc)[:500]})
+            from app.core.notify import alert
+
+            await alert(f"❌ Couldn't publish “{post.title or script.title}” on {post.platform.value}: {str(exc)[:300]}",
+                        key=f"pubfail:{item_id}:{post.platform.value}")
             return {"platform": post.platform, "status": "error", "error": str(exc)}
 
     results = await asyncio.gather(*(_one(p) for p in state["publish_plan"].posts))

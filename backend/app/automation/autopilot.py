@@ -64,7 +64,16 @@ async def tick(workspace_id: uuid.UUID, start_run=None) -> list[str]:
         target = round(st.min_queue * (1.5 if behind else 1))
         queued = counts["in_progress"] + counts["upcoming"]
         new_run = None
-        if counts["planning"] == 0 and queued < target:
+        from app.core import usage
+
+        over_budget = await usage.near_budget()
+        if over_budget and counts["planning"] == 0 and queued < target:
+            if not await logged_since(db, workspace_id, "budget", now - timedelta(hours=20)):
+                u = await usage.today()
+                done.append(("budget", f"Held back new runs: {u['calls']} of today's {u['limit']} AI calls are used. "
+                             "Raise the daily limit on the AI page, or it resets at midnight UTC.",
+                             {"key": u["day"], **u}))
+        elif counts["planning"] == 0 and queued < target:
             briefs = select(ChannelBriefRow.id).where(ChannelBriefRow.workspace_id == workspace_id)
             last = (await db.execute(select(func.max(AgentRun.created_at)).where(AgentRun.brief_id.in_(briefs)))).scalar()
             if last is None or now - last >= RUN_COOLDOWN:

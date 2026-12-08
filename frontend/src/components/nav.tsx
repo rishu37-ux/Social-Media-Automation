@@ -12,6 +12,7 @@ export const NAV_GROUPS: { hi: string; en: string; links: NavLink[] }[] = [
   { hi: "देखें", en: "Insights", links: [
     { href: "/overview", icon: "home", hi: "डैशबोर्ड", en: "Dashboard", desc: ["सब कुछ एक नज़र में", "Everything at a glance"] },
     { href: "/analytics", icon: "chart", hi: "Analytics और लक्ष्य", en: "Analytics & goals", desc: ["रोज़ के views और goal", "Daily views and goals"] },
+    { href: "/calendar", icon: "calendar", hi: "कैलेंडर", en: "Content calendar", desc: ["कौन सी पोस्ट कब जाएगी", "What goes out when"] },
     { href: "/timing", icon: "clock", hi: "सबसे अच्छा समय", en: "Best times & trends", desc: ["कब और क्या post करें", "When to post and what works"] },
     { href: "/funnels", icon: "funnel", hi: "फ़नल", en: "Funnels", desc: ["हर प्लेटफ़ॉर्म का फ़नल", "Each platform's funnel"] },
   ] },
@@ -30,6 +31,7 @@ export const NAV_GROUPS: { hi: string; en: string; links: NavLink[] }[] = [
     { href: "/ai", icon: "spark", hi: "AI, आवाज़ और वीडियो", en: "AI, voice & video", desc: ["कोई भी AI model, मुफ़्त आवाज़ें", "Any AI model, free voices"] },
     { href: "/accounts", icon: "link", hi: "Accounts", en: "Accounts", desc: ["Facebook, Instagram, YouTube", "Facebook, Instagram, YouTube"] },
     { href: "/music", icon: "music", hi: "म्यूज़िक", en: "Music", desc: ["लाइसेंस वाले tracks", "Licensed tracks"] },
+    { href: "/health", icon: "pulse", hi: "सिस्टम की सेहत", en: "System health", desc: ["सब चल रहा है? फ़ोन पर alerts", "Is everything running? Phone alerts"] },
     { href: "/setup", icon: "gear", hi: "सारी सेटिंग", en: "All settings", desc: ["हर चाबी एक जगह", "Every key in one place"] },
     { href: "/team", icon: "users", hi: "टीम और account", en: "Team & account", desc: ["लोग जोड़ें, password बदलें", "Add people, change password"] },
   ] },

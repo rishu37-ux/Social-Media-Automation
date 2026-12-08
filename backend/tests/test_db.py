@@ -1091,3 +1091,78 @@ def test_clip_job_from_upload(monkeypatch, tmp_path):
     with pytest.raises(HTTPException):
         run(clips_api.clip_link(clips_api.ClipFromLink(brief_id=brief_id, url="https://youtube.com/watch?v=x",
                                                        rights_confirmed=False), p))
+
+
+def test_bulk_decisions_calendar_and_health(monkeypatch):
+    from app.api.deps import Principal
+    from app.api.routes import runs, system
+    from app.db import models as m
+    from app.db.session import SessionLocal
+
+    ws_id, acct_id, _, item_id = run(_seed())
+    resumed = []
+    monkeypatch.setattr(runs.resume_item, "delay", lambda *a: resumed.append(a))
+    p = Principal(user_id=run(repo_user("bulk_user")), clerk_user_id="bulk_user", session_id=None,
+                  workspace_id=ws_id, role="editor")
+    slot = datetime(2026, 12, 9, 13, 30, tzinfo=UTC)
+
+    async def more():
+        async with SessionLocal() as db:
+            seed = await db.get(m.ContentItem, item_id)
+            seed.idea = seed.idea | {"suggested_publish_at": slot.isoformat()}
+            blocked = m.ContentItem(run_id=seed.run_id, idea={"working_title": "B"}, status="awaiting_approval",
+                                    compliance={"ok": False, "issues": [{"severity": "block", "message": "Bait."}]})
+            ok2 = m.ContentItem(run_id=seed.run_id, idea={"working_title": "Second"}, status="awaiting_approval")
+            db.add_all([blocked, ok2])
+            await db.flush()
+            db.add(m.PublishJob(content_item_id=ok2.id, social_account_id=acct_id, platform="instagram",
+                                idempotency_key=f"{ok2.id}:ig", status="queued", scheduled_for=slot + timedelta(days=1)))
+            db.add(m.PublishJob(content_item_id=ok2.id, social_account_id=acct_id, platform="youtube",
+                                idempotency_key=f"{ok2.id}:yt", status="queued", scheduled_for=slot + timedelta(days=30)))
+            await db.commit()
+            return blocked.id, ok2.id
+    blocked_id, ok2_id = run(more())
+
+    week = run(system.calendar(start=datetime(2026, 12, 7, tzinfo=UTC), days=7, p=p))
+    got = [(e["title"], e["status"], e["platform"]) for e in week["entries"]]
+    assert got == [("Black holes in 30s", "awaiting_approval", None), ("Second", "queued", "instagram")]
+    other = Principal(user_id=uuid.uuid4(), clerk_user_id="x", session_id=None, workspace_id=uuid.uuid4(), role="owner")
+    assert run(system.calendar(start=datetime(2026, 12, 7, tzinfo=UTC), days=7, p=other))["entries"] == []
+
+    # Another workspace can't decide our posts; blocked ones are skipped; the rest go through.
+    out = run(runs.decide_many(runs.BulkDecision(item_ids=[item_id], decision="approved"), other))
+    assert out["done"] == [] and out["skipped"][0]["item_id"] == str(item_id)
+    out = run(runs.decide_many(runs.BulkDecision(item_ids=[item_id, blocked_id, ok2_id, item_id],
+                                                 decision="approved"), p))
+    assert out["done"] == [str(item_id), str(ok2_id)]
+    assert [s["item_id"] for s in out["skipped"]] == [str(blocked_id)] and "rules check" in out["skipped"][0]["reason"]
+    assert sorted(a[0] for a in resumed) == sorted([str(item_id), str(ok2_id)]) and all(a[1] == "approved" for a in resumed)
+
+    h = run(system.health(p))
+    ids = {c["id"]: c for c in h["checks"]}
+    assert ids["db"]["status"] == "ok" and ids["accounts"]["status"] == "ok"
+    assert ids["alerts"]["status"] == "warn" and h["status"] in ("warn", "error")
+
+
+async def repo_user(name):
+    from app.db import repo
+    return await repo.get_or_create_user(name)
+
+
+def test_daily_digest(monkeypatch):
+    from app.core import notify
+    from app.workers import tasks
+
+    run(_seed())
+    sent = []
+
+    async def fake_alert(text, key=None):
+        sent.append((text, key))
+        return True
+    monkeypatch.setattr(notify, "alert", fake_alert)
+    monkeypatch.setattr(notify, "configured", lambda: False)
+    assert run(tasks._daily_digest(force=True)) is None and sent == []   # Telegram not set up
+    monkeypatch.setattr(notify, "configured", lambda: True)
+    text = run(tasks._daily_digest(force=True))
+    assert "Waiting for your approval: " in text and sent[0][1] is None
+    assert run(tasks._daily_digest()) is None                            # no digest time chosen: off

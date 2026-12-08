@@ -42,6 +42,7 @@ GROUPS: dict[str, str] = {
     "pixabay": "Pixabay (free stock photos and video)",
     "meta": "Meta app (Facebook and Instagram)",
     "google": "Google (YouTube)",
+    "alerts": "Alerts on your phone (Telegram, free)",
 }
 
 # Must match app.core.ai_providers.PROVIDERS (checked by a test); kept here to avoid an import cycle.
@@ -52,6 +53,7 @@ FIELDS: list[Field] = [
     Field("ai_provider", "Provider", "ai", False, "AI_PROVIDER", "anthropic", AI_PROVIDER_IDS),
     Field("ai_model", "Model", "ai", False, "AI_MODEL", "Blank: the provider's default"),
     Field("ai_base_url", "Base URL (Ollama or custom)", "ai", False, "AI_BASE_URL", "https://…/v1"),
+    Field("ai_daily_call_limit", "Daily AI call limit", "ai", False, "AI_DAILY_CALL_LIMIT", "Blank: no limit"),
     Field("anthropic_api_key", "Claude (Anthropic) key", "ai", True, "anthropic_api_key", "sk-ant-…"),
     Field("openai_api_key", "OpenAI key", "ai", True, "OPENAI_API_KEY", "sk-…"),
     Field("gemini_api_key", "Gemini key", "ai", True, "GEMINI_API_KEY", "AIza…"),
@@ -76,6 +78,10 @@ FIELDS: list[Field] = [
     Field("meta_app_secret", "App secret", "meta", True, "meta_app_secret"),
     Field("google_client_id", "OAuth client ID", "google", False, "google_client_id", "….apps.googleusercontent.com"),
     Field("google_client_secret", "OAuth client secret", "google", True, "google_client_secret"),
+    Field("telegram_bot_token", "Telegram bot token", "alerts", True, "TELEGRAM_BOT_TOKEN", "123456:ABC…"),
+    Field("telegram_chat_id", "Your chat id", "alerts", False, "TELEGRAM_CHAT_ID", "e.g. 123456789"),
+    Field("alert_digest_time", "Daily summary time", "alerts", False, "ALERT_DIGEST_TIME", "09:00 (blank: off)"),
+    Field("alert_timezone", "Time zone for the summary", "alerts", False, "ALERT_TIMEZONE", "Asia/Kolkata"),
 ]
 BY_KEY = {f.key: f for f in FIELDS}
 

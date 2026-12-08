@@ -88,6 +88,12 @@ export interface Brief {
   auto_publish: boolean;
   /** Audience timezone: posts are timed to its local peak hours. */
   timezone?: string;
+  /** Earned autopilot: approvals in a row; publishing without review only acts from autopilot_unlock on. */
+  approval_streak?: number;
+  autopilot_unlock?: number;
+  autopilot_active?: boolean;
+  /** This page's brain: lessons from your feedback, followed by the Strategist and Creator. */
+  lessons?: { id: string; text: string; source: "feedback" | "you"; at: string }[];
 }
 
 export interface BriefInput {
@@ -371,6 +377,10 @@ export interface TeamMember { id: string; email: string; is_admin: boolean; crea
 const httpApi = (auth: ApiAuth) => ({
   teamMembers: () => request<TeamMember[]>("/api/auth/users", auth),
   autopilot: () => request<AutopilotSettings>("/api/autopilot", auth),
+  addLesson: (briefId: string, text: string) =>
+    request<Brief>(`/api/briefs/${briefId}/lessons`, auth, { method: "POST", body: JSON.stringify({ text }) }),
+  deleteLesson: (briefId: string, lessonId: string) =>
+    request<Brief>(`/api/briefs/${briefId}/lessons/${lessonId}`, auth, { method: "DELETE" }),
   updateAutopilot: (body: Partial<Pick<AutopilotSettings, "enabled" | "min_queue" | "retry_failed" | "cross_post">>) =>
     request<AutopilotSettings>("/api/autopilot", auth, { method: "PUT", body: JSON.stringify(body) }),
   runAutopilotNow: () => request<{ ok: boolean }>("/api/autopilot/run-now", auth, { method: "POST" }),
@@ -407,10 +417,11 @@ const httpApi = (auth: ApiAuth) => ({
   startRun: (briefId: string) => request<{ run_id: string }>(`/api/briefs/${briefId}/runs`, auth, { method: "POST" }),
   approvals: () => request<ApprovalItem[]>("/api/approvals", auth),
   activity: (itemId: string) => request<ActivityEvent[]>(`/api/items/${itemId}/activity`, auth),
-  decide: (id: string, decision: Decision, notes = "") =>
+  /** `lesson`: what the person typed, for the page brain (not the rules-check text added to `notes`). */
+  decide: (id: string, decision: Decision, notes = "", lesson = "") =>
     request<{ ok: boolean }>(`/api/items/${id}/decision`, auth, {
       method: "POST",
-      body: JSON.stringify({ decision, notes }),
+      body: JSON.stringify({ decision, notes, lesson }),
     }),
   accounts: () => request<SocialAccount[]>("/api/accounts", auth),
   me: () => request<{ user_id: string; is_admin: boolean }>("/api/me", auth),

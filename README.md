@@ -108,6 +108,12 @@ Rules check, Renderer, you (review), Publisher. Studio-wide agents (`backend/app
 * **Distributor** (every 6 h): optionally shares strong Facebook posts to your other connected Pages, a couple at
   a time and each post once per Page.
 
+**Page brain and earned autopilot** (`backend/app/agents/brain.py`): every note you write when you ask for changes
+or reject a post becomes a lesson for that page, which the Strategist and Creator follow from then on (edit them on the
+brief). The Strategist also sees what your other pages post this week, so pages don't repeat each other. "Publish
+without review" only takes effect after 10 approvals in a row on that page, and pauses itself on a change request,
+a rejection or a rules-check block.
+
 **Share kit** (`/share`): list the Facebook groups you belong to; for each new post the AI writes a short,
 rules-checked intro per group, and you share it with one click (copy and open the group, or Facebook's share
 dialog). Group posting stays a human click on purpose: Facebook's API can't post to groups (removed in 2024), and

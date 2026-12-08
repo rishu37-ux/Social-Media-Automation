@@ -14,8 +14,8 @@ export default function ApprovalsPage() {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["approvals", session.workspaceId], queryFn: client.approvals, refetchInterval: DEMO ? 2_000 : 15_000 });
   const decide = useMutation({
-    mutationFn: ({ id, decision, notes }: { id: string; decision: Decision; notes?: string }) =>
-      client.decide(id, decision, notes),
+    mutationFn: ({ id, decision, notes, lesson }: { id: string; decision: Decision; notes?: string; lesson?: string }) =>
+      client.decide(id, decision, notes, lesson),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["approvals", session.workspaceId] });
       qc.invalidateQueries({ queryKey: ["runs", session.workspaceId] });
@@ -47,7 +47,7 @@ export default function ApprovalsPage() {
       <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         {data?.map((item) => (
           <ApprovalCard key={item.id} item={item} busy={decide.isPending} canEdit={session.workspace.role !== "viewer"}
-            onDecide={(decision, notes) => decide.mutate({ id: item.id, decision, notes })} />
+            onDecide={(decision, notes, lesson) => decide.mutate({ id: item.id, decision, notes, lesson })} />
         ))}
       </div>
     </main>
@@ -57,7 +57,7 @@ export default function ApprovalsPage() {
 const PLATFORM_LABEL: Record<Platform, string> = { youtube: "YouTube", instagram: "Instagram", facebook: "Facebook" };
 
 function ApprovalCard({ item, busy: pending, canEdit, onDecide }: {
-  item: ApprovalItem; busy: boolean; canEdit: boolean; onDecide: (d: Decision, notes?: string) => void;
+  item: ApprovalItem; busy: boolean; canEdit: boolean; onDecide: (d: Decision, notes?: string, lesson?: string) => void;
 }) {
   const busy = pending || !canEdit;
   const [notes, setNotes] = useState("");
@@ -91,11 +91,11 @@ function ApprovalCard({ item, busy: pending, canEdit, onDecide }: {
           className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm text-white disabled:cursor-not-allowed disabled:opacity-40">
           Approve & schedule
         </button>
-        <button disabled={busy || !revisionNotes} onClick={() => onDecide("revise", revisionNotes)}
+        <button disabled={busy || !revisionNotes} onClick={() => onDecide("revise", revisionNotes, notes.trim())}
           className={`rounded-md border px-3 py-1.5 text-sm disabled:opacity-50 ${blocking.length ? "border-neutral-900 font-medium" : ""}`}>
           {blocking.length ? "Send back to fix" : "Request changes"}
         </button>
-        <button disabled={busy} onClick={() => onDecide("rejected")}
+        <button disabled={busy} onClick={() => onDecide("rejected", notes.trim(), notes.trim())}
           className="ml-auto rounded-md px-3 py-1.5 text-sm text-red-600">Reject</button>
       </div>
     </article>

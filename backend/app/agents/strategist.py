@@ -13,7 +13,11 @@ async def strategist_node(state: StrategyState) -> dict:
         f"Performance of recent posts:\n{state.get('analytics_summary') or 'No data yet - explore 3 different formats.'}\n\n"
         f"Platform playbook (research on when audiences are online and what they watch):\n"
         f"{playbook.prompt_text(brief.platforms, brief.timezone, state.get('insights'))}\n\n"
-        f"Recent titles (do not repeat):\n" + "\n".join(f"- {t}" for t in state.get("recent_titles", []))
+        + (f"{state['lessons']}\n\n" if state.get("lessons") else "")
+        + ("Your workspace's other pages are posting these this week; pick different topics so pages don't "
+           "repeat each other:\n" + "\n".join(f"- {t}" for t in state["network_topics"]) + "\n\n"
+           if state.get("network_topics") else "")
+        + "Recent titles (do not repeat):\n" + "\n".join(f"- {t}" for t in state.get("recent_titles", []))
     )
     plan = await structured_call(
         system=STRATEGIST_SYSTEM.format(brief=brief.model_dump_json(indent=2)),

@@ -1,16 +1,34 @@
+import logging
+
 from app.agents.prompts import CREATOR_LONG_VIDEO_SYSTEM, CREATOR_STATIC_SYSTEM, CREATOR_SYSTEM
 from app.agents.schemas import PostFormat, StaticPost, VideoScript
 from app.agents.state import ItemState
 from app.core.llm import structured_call
 
+log = logging.getLogger(__name__)
+
 # (min, max) total seconds per video format
 DURATION_LIMITS = {PostFormat.REEL: (0.0, 60.0), PostFormat.VIDEO: (180.0, 420.0)}
+
+
+async def _lessons(item_id: str) -> str:
+    """The page brain's lessons; writing goes on without them if they can't be read."""
+    from app.db import repo
+
+    try:
+        return await repo.page_lessons(item_id)
+    except Exception as exc:
+        log.warning("page lessons unavailable for %s: %s", item_id, exc)
+        return ""
 
 
 async def creator_node(state: ItemState) -> dict:
     idea = state["idea"]
     brief_json = state["brief"].model_dump_json(indent=2)
     user = f"Write the {idea.format.value} for this idea:\n{idea.model_dump_json(indent=2)}"
+    lessons = await _lessons(state["content_item_id"]) if state.get("content_item_id") else ""
+    if lessons:
+        user += f"\n\n{lessons}"
     if state.get("review") == "revise":
         who = "An automatic rules check rejected" if state.get("auto_fix") else "The reviewer asked for changes to"
         user += f"\n\n{who} the previous draft:\n{state.get('review_notes', '')}"

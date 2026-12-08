@@ -217,7 +217,11 @@ const getBriefs = (): Brief[] =>
     videos_per_run: 12, banned_topics: ["astrology", "UFO conspiracies"], account_ids: ["a1", "a2", "a3"],
     formats: ["reel", "video", "photo", "text", "story"],
     style_guide: "Open on the fact itself. Metric units, with imperial in brackets.",
-    auto_publish: false, timezone: "Asia/Kolkata",
+    auto_publish: true, timezone: "Asia/Kolkata", approval_streak: 7, autopilot_unlock: 10, autopilot_active: false,
+    lessons: [
+      { id: "l1", text: "Start with the number or the surprising fact, never with 'Did you know'", source: "feedback", at: "2026-11-30T10:00:00Z" },
+      { id: "l2", text: "Hindi captions should use simple words, not Sanskrit-heavy Hindi", source: "you", at: "2026-12-01T10:00:00Z" },
+    ],
   }]);
 
 /** Mirrors the API's checks in app/api/routes/briefs.py. */
@@ -235,7 +239,7 @@ function toBrief(id: string, input: BriefInput): Brief {
     language: input.language, platforms: [...platforms].sort(), videos_per_run: input.videos_per_run,
     banned_topics: input.banned_topics, style_guide: input.style_guide.trim(),
     account_ids: accounts.map((a) => a.id), auto_publish: input.auto_publish, formats: input.formats,
-    timezone: input.timezone ?? "Asia/Kolkata",
+    timezone: input.timezone ?? "Asia/Kolkata", approval_streak: 0, autopilot_unlock: 10, autopilot_active: false, lessons: [],
   };
 }
 
@@ -742,6 +746,16 @@ export const demoApi: StudioApi = {
   teamMembers: () => wait([{ id: "demo-user", email: "you@example.com", is_admin: true, created_at: new Date().toISOString() }]),
   addTeamMember: (body: { email: string }) => wait({ id: nextId("user"), email: body.email }),
   changePassword: () => wait({ ok: true }),
+  addLesson: (briefId: string, text: string) => {
+    const b = getBriefs().find((x) => x.id === briefId)!;
+    b.lessons = [...(b.lessons ?? []), { id: nextId("lesson"), text, source: "you", at: new Date().toISOString() }];
+    return wait({ ...b });
+  },
+  deleteLesson: (briefId: string, lessonId: string) => {
+    const b = getBriefs().find((x) => x.id === briefId)!;
+    b.lessons = (b.lessons ?? []).filter((l) => l.id !== lessonId);
+    return wait({ ...b });
+  },
   autopilot: () => wait({ ...getAutopilot() }),
   updateAutopilot: (body) => {
     autopilotState = { ...getAutopilot(), ...body };

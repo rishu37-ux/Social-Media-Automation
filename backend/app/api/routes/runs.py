@@ -115,6 +115,9 @@ async def item_activity(item_id: uuid.UUID, p: Principal = Depends(current_princ
 class Decision(BaseModel):
     decision: Literal["approved", "rejected", "revise"]
     notes: str = ""
+    # Words for the page brain to remember. The dashboard sends only what the person typed (not the
+    # rules-check problems it adds to `notes`); API clients that leave it out have `notes` remembered.
+    lesson: str | None = None
 
 
 @router.post("/items/{item_id}/decision", status_code=202)
@@ -136,5 +139,25 @@ async def decide(item_id: uuid.UUID, body: Decision, p: Principal = Depends(curr
                          {"approved": "Approved.", "revise": "Asked for changes.", "rejected": "Rejected."}[body.decision]
                          + (f" Notes: {body.notes}" if body.notes else ""),
                          {"decision": body.decision, "notes": body.notes}, user_id=p.user_id)
+    await _learn_from_decision(item_id, body.decision, body.notes if body.lesson is None else body.lesson)
     resume_item.delay(str(item_id), body.decision, body.notes, str(p.user_id))
     return {"ok": True}
+
+
+async def _learn_from_decision(item_id: uuid.UUID, decision: str, notes: str) -> None:
+    """Earned autopilot and the page brain (agents/brain.py) learn from every decision."""
+    from app.agents.brain import AUTOPILOT_UNLOCK
+    from app.automation.common import log
+
+    r = await repo.record_decision(item_id, decision, notes)
+    if r["lesson"]:
+        await log(r["workspace_id"], "brain", "learned", f"“{r['niche']}” learned: {r['lesson']}",
+                  {"brief_id": str(r["brief_id"]), "item_id": str(item_id)})
+    if r["paused"]:
+        await log(r["workspace_id"], "autopilot", "paused",
+                  f"Publishing without review is paused for “{r['niche']}”: you asked for changes or rejected a post. "
+                  f"It resumes after {AUTOPILOT_UNLOCK} approvals in a row.", {"brief_id": str(r["brief_id"])})
+    elif r["unlocked_now"]:
+        await log(r["workspace_id"], "autopilot", "unlocked",
+                  f"“{r['niche']}” earned autopilot: {AUTOPILOT_UNLOCK} approvals in a row. Its posts now publish "
+                  "without waiting for review.", {"brief_id": str(r["brief_id"])})

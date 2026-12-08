@@ -954,3 +954,61 @@ def test_automation_agents():
         run(api.add_target(api.TargetIn(name="x", url="https://example.com"), viewer))
     run(api.delete_target(uuid.UUID(t["id"]), p))
     assert run(api.list_targets(p)) == []
+
+
+def test_earned_autopilot_and_page_brain():
+    from sqlalchemy import select
+
+    from app.agents.brain import AUTOPILOT_UNLOCK
+    from app.api.deps import Principal
+    from app.api.routes import briefs as briefs_api
+    from app.api.routes import runs as runs_api
+    from app.db import models as m
+    from app.db import repo
+    from app.db.session import SessionLocal
+
+    uid = run(repo.get_or_create_user("user_brain"))
+    ws = uuid.UUID(run(repo.create_workspace(uid, "Brain ws"))["id"])
+    p = Principal(user_id=uid, clerk_user_id="u", session_id=None, workspace_id=ws, role="owner")
+
+    async def seed():
+        async with SessionLocal() as db:
+            brief = m.ChannelBriefRow(workspace_id=ws, brief={"niche": "Space"}, account_ids=[], auto_publish=True)
+            db.add(brief)
+            await db.flush()
+            ar = m.AgentRun(brief_id=brief.id)
+            db.add(ar)
+            await db.flush()
+            it = m.ContentItem(run_id=ar.id, idea={"working_title": "x"}, format="text", status="awaiting_approval")
+            db.add(it)
+            await db.commit()
+            return brief.id, str(it.id)
+    brief_id, item = run(seed())
+
+    for _ in range(AUTOPILOT_UNLOCK - 1):
+        run(runs_api._learn_from_decision(uuid.UUID(item), "approved", ""))
+    assert run(repo.channel_auto_publish(item)) is False             # not earned yet
+    run(runs_api._learn_from_decision(uuid.UUID(item), "approved", ""))
+    assert run(repo.channel_auto_publish(item)) is True              # 10 in a row: earned
+
+    run(runs_api._learn_from_decision(uuid.UUID(item), "revise", "Write the hook in Hindi"))
+    assert run(repo.channel_auto_publish(item)) is False             # change request: back to asking first
+    assert "- Write the hook in Hindi" in run(repo.page_lessons(item))
+
+    for _ in range(3):
+        run(runs_api._learn_from_decision(uuid.UUID(item), "approved", ""))
+    assert run(repo.reset_streak_for_block(item))["paused"] is False  # streak 3: not active, but reset
+    out = run(briefs_api.list_briefs(p))[0]
+    assert out["approval_streak"] == 0 and out["autopilot_unlock"] == AUTOPILOT_UNLOCK and not out["autopilot_active"]
+
+    added = run(briefs_api.add_page_lesson(brief_id, briefs_api.LessonIn(text="No political topics"), p))
+    texts = [x["text"] for x in added["lessons"]]
+    assert texts == ["Write the hook in Hindi", "No political topics"] and added["lessons"][1]["source"] == "you"
+    left = run(briefs_api.delete_page_lesson(brief_id, added["lessons"][0]["id"], p))
+    assert [x["text"] for x in left["lessons"]] == ["No political topics"]
+
+    async def kinds():
+        async with SessionLocal() as db:
+            return [e.kind for e in (await db.execute(select(m.AgentEvent).where(m.AgentEvent.workspace_id == ws)
+                                                      .order_by(m.AgentEvent.created_at))).scalars()]
+    assert run(kinds()) == ["unlocked", "learned", "paused"]

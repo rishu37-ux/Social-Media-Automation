@@ -12,6 +12,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
 from sqlalchemy import select
 
+from app.agents.brain import prompt_lessons
 from app.agents.graph import CHECKPOINT_SERDE, build_item_graph, build_strategy_graph
 from app.agents.schemas import ChannelBrief, PostFormat
 from app.connectors.base import PublishRequest, get_connector
@@ -55,6 +56,8 @@ async def _start_run(run_id: str):
             await _analyst_notes(brief_row.workspace_id)) if x),
         "recent_titles": list(recent),
         "insights": await _analyst_insights(brief_row.workspace_id),
+        "lessons": prompt_lessons(brief_row.brain),
+        "network_topics": await _network_topics(brief_row.workspace_id, brief_row.id),
     }
     result = await _with_graph(build_strategy_graph, lambda g: g.ainvoke(
         state, {"configurable": {"thread_id": f"strategy-{run_id}"}}))
@@ -211,6 +214,19 @@ def sync_metrics():
 
 
 # ---------- Automation agents ----------
+
+async def _network_topics(workspace_id, brief_id, days: int = 7) -> list[str]:
+    """Central brain: titles other pages of this workspace planned in the last week."""
+    from datetime import timedelta
+
+    since = datetime.now(UTC) - timedelta(days=days)
+    async with SessionLocal() as db:
+        rows = (await db.execute(
+            select(ContentItem.idea["working_title"].astext).join(AgentRun).join(ChannelBriefRow)
+            .where(ChannelBriefRow.workspace_id == workspace_id, ChannelBriefRow.id != brief_id,
+                   AgentRun.created_at >= since).limit(40))).scalars().all()
+    return list(rows)
+
 
 async def _analyst_insights(workspace_id) -> dict | None:
     from app.db.models import AutopilotSettings

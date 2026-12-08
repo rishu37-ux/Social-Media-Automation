@@ -88,6 +88,12 @@ class ChannelBriefRow(Base):
     brief: Mapped[dict]  # ChannelBrief JSON
     account_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(UUID(as_uuid=True)))
     auto_publish: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Earned autopilot: approvals in a row without changes; auto_publish only acts from AUTOPILOT_UNLOCK on,
+    # and any change request, rejection or rules block resets it to 0 (back to asking first).
+    approval_streak: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # This page's brain: lessons from your feedback, used by the Strategist and the Creator.
+    # {"lessons": [{"id", "text", "source": "feedback" | "you", "at"}]}
+    brain: Mapped[dict | None]
     # Soft delete: hidden and can't start runs, but its runs, videos and analytics are kept.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

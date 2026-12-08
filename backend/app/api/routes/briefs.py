@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.brain import AUTOPILOT_UNLOCK, add_lesson, autopilot_active, lessons, remove_lesson
 from app.agents.schemas import FACEBOOK_ONLY_FORMATS, ChannelBrief, PostFormat
 from app.api.deps import Principal, current_principal, require_editor
 from app.db.models import ChannelBriefRow, SocialAccount
@@ -75,6 +76,11 @@ def _out(row: ChannelBriefRow) -> dict:
         "account_ids": [str(a) for a in row.account_ids],
         "auto_publish": row.auto_publish,
         "timezone": b.get("timezone", "Asia/Kolkata"),
+        # Earned autopilot and the page brain (agents/brain.py)
+        "approval_streak": row.approval_streak,
+        "autopilot_unlock": AUTOPILOT_UNLOCK,
+        "autopilot_active": autopilot_active(row.auto_publish, row.approval_streak),
+        "lessons": lessons(row.brain),
     }
 
 
@@ -151,3 +157,29 @@ async def delete_brief(brief_id: uuid.UUID, p: Principal = Depends(current_princ
         row = await _get_live(db, brief_id, p)
         row.deleted_at = datetime.now(UTC)
         await db.commit()
+
+
+class LessonIn(BaseModel):
+    text: str = Field(min_length=3, max_length=300)
+
+
+@router.post("/{brief_id}/lessons", status_code=201)
+async def add_page_lesson(brief_id: uuid.UUID, body: LessonIn, p: Principal = Depends(current_principal)):
+    """Teach this page's brain a rule yourself (the agents follow it from the next post on)."""
+    require_editor(p)
+    async with SessionLocal() as db:
+        row = await _get_live(db, brief_id, p)
+        row.brain = add_lesson(row.brain, body.text, "you")
+        await db.commit()
+        return _out(row)
+
+
+@router.delete("/{brief_id}/lessons/{lesson_id}")
+async def delete_page_lesson(brief_id: uuid.UUID, lesson_id: str, p: Principal = Depends(current_principal)):
+    require_editor(p)
+    async with SessionLocal() as db:
+        row = await _get_live(db, brief_id, p)
+        row.brain = remove_lesson(row.brain, lesson_id)
+        await db.commit()
+        return _out(row)
+

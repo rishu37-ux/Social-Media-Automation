@@ -100,7 +100,14 @@ async def request_review_node(state: ItemState) -> dict:
     """Side effects before the pause, in their own step: LangGraph re-runs the interrupted step from
     its start when it resumes, so anything here would otherwise happen twice."""
     blocked = not (state.get("compliance") or {}).get("ok", True)
-    # Auto-publish only clean posts; anything the rules check blocked waits for a person.
+    if blocked:  # a page publishing on its own goes back to asking first
+        reset = await repo.reset_streak_for_block(state["content_item_id"])
+        if reset and reset["paused"]:
+            from app.automation.common import log
+
+            await log(reset["workspace_id"], "autopilot", "paused",
+                      f"Publishing without review is paused for “{reset['niche']}”: the rules check blocked a post.")
+    # Auto-publish only clean posts on pages that earned it; everything else waits for a person.
     if not blocked and await repo.channel_auto_publish(state["content_item_id"]):
         await repo.log_event(state["content_item_id"], "system", "auto_approved",
                              "Approved automatically (the brief publishes without review).", {})

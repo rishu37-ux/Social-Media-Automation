@@ -3,7 +3,7 @@ import logging
 import uuid
 from datetime import datetime
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import Select, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.agents.schemas import RenderedAsset
@@ -217,13 +217,63 @@ async def previous_post_texts(item_id: str, limit: int = 500) -> list[str]:
     return [t for r in rows for t in (r.title, r.body) if t]
 
 
+def _brief_of_item(item_id) -> "Select":
+    return (select(ChannelBriefRow)
+            .join(AgentRun, AgentRun.brief_id == ChannelBriefRow.id)
+            .join(ContentItem, ContentItem.run_id == AgentRun.id)
+            .where(ContentItem.id == (item_id if isinstance(item_id, uuid.UUID) else uuid.UUID(str(item_id)))))
+
+
 async def channel_auto_publish(item_id: str) -> bool:
+    """Publish without review only when the brief asks for it AND has earned it (see agents/brain.py)."""
+    from app.agents.brain import autopilot_active
+
     async with SessionLocal() as db:
-        q = (select(ChannelBriefRow.auto_publish)
-             .join(AgentRun, AgentRun.brief_id == ChannelBriefRow.id)
-             .join(ContentItem, ContentItem.run_id == AgentRun.id)
-             .where(ContentItem.id == uuid.UUID(item_id)))
-        return bool((await db.execute(q)).scalar())
+        row = (await db.execute(_brief_of_item(item_id))).scalar_one_or_none()
+        return bool(row) and autopilot_active(row.auto_publish, row.approval_streak)
+
+
+async def page_lessons(item_id: str) -> str:
+    """This page's lessons, as prompt text (empty when there are none)."""
+    from app.agents.brain import prompt_lessons
+
+    async with SessionLocal() as db:
+        row = (await db.execute(_brief_of_item(item_id))).scalar_one_or_none()
+        return prompt_lessons(row.brain if row else None)
+
+
+async def record_decision(item_id, decision: str, notes: str = "") -> dict:
+    """Updates the page's approval streak and brain after your decision. Returns what changed."""
+    from app.agents import brain as B
+
+    async with SessionLocal() as db:
+        row = (await db.execute(_brief_of_item(item_id).with_for_update(of=ChannelBriefRow))).scalar_one()
+        was_active = B.autopilot_active(row.auto_publish, row.approval_streak)
+        row.approval_streak = row.approval_streak + 1 if decision == "approved" else 0
+        lesson = B.lesson_from_decision(decision, notes)
+        if lesson:
+            row.brain = B.add_lesson(row.brain, lesson, "feedback")
+        out = {"brief_id": row.id, "workspace_id": row.workspace_id, "streak": row.approval_streak,
+               "unlocked_now": row.auto_publish and row.approval_streak == B.AUTOPILOT_UNLOCK,
+               "paused": was_active and decision != "approved", "lesson": lesson,
+               "niche": (row.brief or {}).get("niche", "a page")}
+        await db.commit()
+    return out
+
+
+async def reset_streak_for_block(item_id: str) -> dict | None:
+    """A rules-check block on a page that publishes on its own sends it back to asking first."""
+    from app.agents import brain as B
+
+    async with SessionLocal() as db:
+        row = (await db.execute(_brief_of_item(item_id).with_for_update(of=ChannelBriefRow))).scalar_one_or_none()
+        if row is None or row.approval_streak == 0:
+            return None
+        was_active = B.autopilot_active(row.auto_publish, row.approval_streak)
+        row.approval_streak = 0
+        out = {"workspace_id": row.workspace_id, "paused": was_active, "niche": (row.brief or {}).get("niche", "a page")}
+        await db.commit()
+    return out
 
 
 async def save_asset(item_id: str, asset: RenderedAsset) -> None:

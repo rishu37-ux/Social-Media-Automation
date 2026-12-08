@@ -27,13 +27,16 @@ interface AgentInfo {
 const AGENTS: Record<AgentId, AgentInfo> = {
   autopilot: { id: "autopilot", name: "Autopilot", icon: "bot", role: "Runs the studio on its own",
     does: ["Keeps enough posts in the pipeline; starts a new run from your briefs when it runs low",
+      "Publishing without review is earned per page: only after 10 approvals in a row, and it pauses itself on a change request, rejection or rules block",
       "Raises the target when your views goal is behind", "Retries a failed post once", "Flags accounts that need reconnecting"],
     input: "Pipeline size, goals, failed posts", output: "New runs, retries, alerts", runs: "Every 30 minutes, when switched on" },
   strategist: { id: "strategist", name: "Strategist", icon: "target", role: "Plans what to post", ai: true,
     does: ["Picks topics, formats and posting times for the week", "Learns from the Analyst's notes and recent performance",
+      "Follows the page brain's lessons from your feedback", "Central brain: avoids topics your other pages post this week",
       "Never repeats recent titles"], input: "Brief, Analyst notes, past titles", output: "A content plan (one idea per post)", runs: "At the start of each run" },
   creator: { id: "creator", name: "Creator", icon: "pen", role: "Writes each post", ai: true,
-    does: ["Writes the script, caption or story text in your brief's tone and language", "Rewrites when the rules check or you send it back"],
+    does: ["Writes the script, caption or story text in your brief's tone and language", "Follows the page brain's lessons",
+      "Rewrites when the rules check or you send it back; your notes become lessons for next time"],
     input: "One idea from the plan", output: "Script or post text", runs: "For every planned post" },
   rules: { id: "rules", name: "Rules check", icon: "shield", role: "Keeps posts within platform rules",
     does: ["Blocks engagement bait (English and Hindi), banned topics and copies of earlier posts",
@@ -278,7 +281,7 @@ function Toggle({ label, checked, onChange, disabled, big }: { label: string; ch
 }
 
 const AGENT_BADGE: Record<string, string> = {
-  autopilot: "bg-ink text-gold-400", analyst: "bg-gold-100 text-gold-700", distributor: "bg-brand-50 text-brand-700",
+  autopilot: "bg-ink text-gold-400", brain: "bg-gold-500 text-ink", analyst: "bg-gold-100 text-gold-700", distributor: "bg-brand-50 text-brand-700",
   strategist: "bg-violet-100 text-violet-900", creator: "bg-sky-100 text-sky-900", rules: "bg-amber-100 text-amber-900",
   renderer: "bg-sky-100 text-sky-900", reviewer: "bg-gold-500 text-ink", publisher: "bg-emerald-100 text-emerald-900",
   platform: "bg-emerald-600 text-white", system: "bg-neutral-200 text-neutral-800",
